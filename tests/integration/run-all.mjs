@@ -53,6 +53,10 @@ const result = spawnSync(process.execPath, [bundle], {
     HPF_ROOT: root,
     HPF_REPORT_DIR: out,
     HPF_BOOKS_DIR: process.env.HPF_BOOKS_DIR ?? join(root, 'tests', 'fixtures', 'books'),
+    // SSR bundle 不能打进 ESM-only 的 happy-dom，运行时按绝对路径动态加载（见 main.ts）。
+    HPF_HAPPYDOM_ENTRY:
+      process.env.HPF_HAPPYDOM_ENTRY ??
+      join(frontend, 'node_modules', 'happy-dom', 'lib', 'index.js'),
   },
 })
 process.exit(result.status ?? 1)

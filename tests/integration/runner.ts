@@ -6,7 +6,9 @@ import { fileURLToPath } from 'node:url'
 import { ApiError } from '../../apps/client/frontend/src/api/client'
 
 const here = dirname(fileURLToPath(import.meta.url))
-const repoRoot = resolve(here, '..', '..')
+export const repoRoot = process.env['HPF_ROOT']
+  ? resolve(process.env['HPF_ROOT'])
+  : resolve(here, '..', '..')
 
 /**
  * 在服务器上创建账号（**这是本产品唯一的建号方式**）。

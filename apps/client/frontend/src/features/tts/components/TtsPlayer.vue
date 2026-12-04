@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import type { TtsStatus } from '../useTts'
+import { Pause, Play, Square, X } from 'lucide-vue-next'
 
 const props = defineProps<{
   status: TtsStatus
@@ -34,7 +35,7 @@ const SPEEDS = [0.8, 1.0, 1.25, 1.5]
       :title="t('reader.ttsPause')"
       @click="emit('pause')"
     >
-      ⏸
+      <Pause aria-hidden="true" class="h-4 w-4" />
     </button>
     <button
       v-else-if="status === 'paused'"
@@ -43,7 +44,7 @@ const SPEEDS = [0.8, 1.0, 1.25, 1.5]
       :title="t('reader.ttsPlay')"
       @click="emit('resume')"
     >
-      ▶
+      <Play aria-hidden="true" class="h-4 w-4" />
     </button>
     <button
       v-else
@@ -52,7 +53,7 @@ const SPEEDS = [0.8, 1.0, 1.25, 1.5]
       :title="t('reader.ttsPlay')"
       @click="emit('play')"
     >
-      ▶
+      <Play aria-hidden="true" class="h-4 w-4" />
     </button>
 
     <!-- 停止 -->
@@ -62,7 +63,7 @@ const SPEEDS = [0.8, 1.0, 1.25, 1.5]
       :title="t('reader.ttsStop')"
       @click="emit('stop')"
     >
-      ⏹
+      <Square aria-hidden="true" class="h-3.5 w-3.5" />
     </button>
 
     <!-- 文本摘录预览 -->
@@ -90,7 +91,7 @@ const SPEEDS = [0.8, 1.0, 1.25, 1.5]
       class="border-l border-[var(--color-border-subtle)] pl-2 text-xs text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]"
       @click="emit('close')"
     >
-      ✕
+      <X aria-hidden="true" class="h-3.5 w-3.5" />
     </button>
   </div>
 </template>

@@ -3,6 +3,23 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import WindowControls from '@/app/components/WindowControls.vue'
 import { usePlatform } from '@/platform'
+import {
+  ArrowLeft,
+  Bookmark,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Languages,
+  Maximize2,
+  Minimize2,
+  PanelLeft,
+  Pin,
+  Search,
+  Sparkles,
+  Sun,
+  Type,
+  Volume2,
+} from 'lucide-vue-next'
 
 const platform = usePlatform()
 
@@ -105,7 +122,7 @@ const progressRatio = computed(() => Math.min(1, Math.max(0, props.progress / 10
       class="hpf-press hpf-focus shrink-0 rounded px-2 py-1 text-sm hover:bg-[var(--color-surface-sunken)]"
       @click="emit('back')"
     >
-      <span aria-hidden="true">←</span>
+      <ArrowLeft aria-hidden="true" class="h-4 w-4" />
     </button>
 
     <button
@@ -117,13 +134,13 @@ const progressRatio = computed(() => Math.min(1, Math.max(0, props.progress / 10
       :class="props.tocOpen ? 'text-[var(--color-text-primary)]' : 'text-[var(--color-text-secondary)]'"
       @click="emit('toggle-toc')"
     >
-      <span aria-hidden="true">☰</span>
+      <PanelLeft aria-hidden="true" class="h-4 w-4" />
     </button>
 
     <!-- 书签按钮组：左侧点击标记/取消当前页，右侧点击查看书签面板 -->
     <div
       class="flex shrink-0 items-center rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface)]"
-      :class="props.bookmarked ? 'border-amber-400/60' : ''"
+      :class="props.bookmarked ? 'border-warning/60' : ''"
     >
       <button
         type="button"
@@ -131,10 +148,14 @@ const progressRatio = computed(() => Math.min(1, Math.max(0, props.progress / 10
         :aria-label="t('reader.bookmark')"
         :title="`${t('reader.bookmark')} (Ctrl+B)`"
         class="hpf-press hpf-focus shrink-0 rounded-l px-2 py-1 text-sm transition"
-        :class="props.bookmarked ? 'text-amber-500 font-bold bg-amber-500/15' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]'"
+        :class="props.bookmarked ? 'text-warning-fg font-bold bg-warning/15' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]'"
         @click="emit('toggle-bookmark')"
       >
-        <span aria-hidden="true">{{ props.bookmarked ? '★' : '☆' }}</span>
+        <Bookmark
+          aria-hidden="true"
+          class="h-4 w-4"
+          :fill="props.bookmarked ? 'currentColor' : 'none'"
+        />
       </button>
 
       <button
@@ -144,12 +165,12 @@ const progressRatio = computed(() => Math.min(1, Math.max(0, props.progress / 10
         :title="`${t('reader.bookmarksView') || '查看书签'} (${props.bookmarkCount ?? 0})`"
         class="hpf-press hpf-focus shrink-0 border-l border-[var(--color-border-subtle)] px-1.5 py-1 text-xs transition"
         :class="props.bookmarksOpen
-          ? 'bg-amber-500/25 text-amber-600 dark:text-amber-400 font-semibold'
+          ? 'bg-warning/25 text-warning-fg text-warning-fg font-semibold'
           : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]'"
         @click="emit('toggle-bookmarks')"
       >
-        <span v-if="(props.bookmarkCount ?? 0) > 0" class="tabular-nums font-semibold text-[11px] text-amber-600 dark:text-amber-400">{{ props.bookmarkCount }}</span>
-        <span v-else class="text-[9px] opacity-70">▼</span>
+        <span v-if="(props.bookmarkCount ?? 0) > 0" class="tabular-nums font-semibold text-[11px] text-warning-fg text-warning-fg">{{ props.bookmarkCount }}</span>
+        <ChevronDown v-else aria-hidden="true" class="h-3 w-3 opacity-70" />
       </button>
     </div>
 
@@ -167,19 +188,11 @@ const progressRatio = computed(() => Math.min(1, Math.max(0, props.progress / 10
       :class="props.pinned ? 'text-[var(--color-accent)]' : 'text-[var(--color-text-secondary)]'"
       @click="emit('toggle-pin')"
     >
-      <svg
+      <Pin
         aria-hidden="true"
-        viewBox="0 0 24 24"
         class="h-4 w-4"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.7"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-      >
-        <path d="M12 17.5V22" />
-        <path d="M9 3h6l-.7 5.4a2.1 2.1 0 0 0 .5 1.6l1.6 1.5-3.4 3.4-1.5-1.4a2.1 2.1 0 0 0-1.6-.5L9 3Z" />
-      </svg>
+        :fill="props.pinned ? 'currentColor' : 'none'"
+      />
     </button>
 
     <button
@@ -191,7 +204,7 @@ const progressRatio = computed(() => Math.min(1, Math.max(0, props.progress / 10
       :class="props.searchOpen ? 'text-[var(--color-accent)] font-bold bg-[var(--color-accent)]/10' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]'"
       @click="emit('toggle-search')"
     >
-      <span aria-hidden="true">🔍</span>
+      <Search aria-hidden="true" class="h-4 w-4" />
     </button>
 
     <span class="min-w-0 flex-1 truncate text-center text-sm text-[var(--color-text-secondary)]">
@@ -224,7 +237,7 @@ const progressRatio = computed(() => Math.min(1, Math.max(0, props.progress / 10
       :class="props.aiOpen ? 'text-[var(--color-accent)] font-bold bg-[var(--color-accent)]/10' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]'"
       @click="emit('toggle-ai')"
     >
-      <span aria-hidden="true">文</span>
+      <Sparkles aria-hidden="true" class="h-4 w-4" />
     </button>
 
     <button
@@ -236,7 +249,7 @@ const progressRatio = computed(() => Math.min(1, Math.max(0, props.progress / 10
       :class="props.bilingualOpen ? 'text-[var(--color-accent)] font-bold bg-[var(--color-accent)]/10' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]'"
       @click="emit('toggle-bilingual')"
     >
-      <span aria-hidden="true">⇄</span>
+      <Languages aria-hidden="true" class="h-4 w-4" />
     </button>
 
     <button
@@ -248,7 +261,7 @@ const progressRatio = computed(() => Math.min(1, Math.max(0, props.progress / 10
       :class="props.glossaryOpen ? 'text-[var(--color-accent)] font-bold bg-[var(--color-accent)]/10' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]'"
       @click="emit('toggle-glossary')"
     >
-      <span aria-hidden="true">≡</span>
+      <BookOpen aria-hidden="true" class="h-4 w-4" />
     </button>
 
     <button
@@ -260,7 +273,7 @@ const progressRatio = computed(() => Math.min(1, Math.max(0, props.progress / 10
       :class="props.ttsOpen ? 'text-[var(--color-accent)] font-bold bg-[var(--color-accent)]/10' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]'"
       @click="emit('toggle-tts')"
     >
-      <span aria-hidden="true">🔊</span>
+      <Volume2 aria-hidden="true" class="h-4 w-4" />
     </button>
 
     <button
@@ -272,7 +285,7 @@ const progressRatio = computed(() => Math.min(1, Math.max(0, props.progress / 10
       :class="props.typographyOpen ? 'text-[var(--color-accent)] font-bold bg-[var(--color-accent)]/10' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]'"
       @click="emit('toggle-typography')"
     >
-      <span aria-hidden="true" class="font-serif font-bold">Aa</span>
+      <Type aria-hidden="true" class="h-4 w-4" />
     </button>
 
     <button
@@ -283,7 +296,7 @@ const progressRatio = computed(() => Math.min(1, Math.max(0, props.progress / 10
       class="hpf-press hpf-focus shrink-0 rounded px-2 py-1 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]"
       @click="emit('cycle-theme')"
     >
-      <span aria-hidden="true">◐</span>
+      <Sun aria-hidden="true" class="h-4 w-4" />
     </button>
 
     <button
@@ -294,7 +307,7 @@ const progressRatio = computed(() => Math.min(1, Math.max(0, props.progress / 10
       class="hpf-press hpf-focus shrink-0 rounded px-2 py-1 text-sm hover:bg-[var(--color-surface-sunken)]"
       @click="emit('prev')"
     >
-      <span aria-hidden="true">‹</span>
+      <ChevronLeft aria-hidden="true" class="h-4 w-4" />
     </button>
 
     <button
@@ -305,7 +318,7 @@ const progressRatio = computed(() => Math.min(1, Math.max(0, props.progress / 10
       class="hpf-press hpf-focus shrink-0 rounded px-2 py-1 text-sm hover:bg-[var(--color-surface-sunken)]"
       @click="emit('next')"
     >
-      <span aria-hidden="true">›</span>
+      <ChevronRight aria-hidden="true" class="h-4 w-4" />
     </button>
 
     <button
@@ -316,12 +329,8 @@ const progressRatio = computed(() => Math.min(1, Math.max(0, props.progress / 10
       class="hpf-press hpf-focus shrink-0 rounded px-2 py-1 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]"
       @click="emit('toggle-fullscreen')"
     >
-      <svg v-if="props.isFullscreen" class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="currentColor">
-        <path d="M5.5 0a.5.5 0 0 1 .5.5v4A1.5 1.5 0 0 1 4.5 6h-4a.5.5 0 0 1 0-1h4a.5.5 0 0 0 .5-.5v-4a.5.5 0 0 1 .5-.5zm5 0a.5.5 0 0 1 .5.5v4a.5.5 0 0 0 .5.5h4a.5.5 0 0 1 0 1h-4A1.5 1.5 0 0 1 10 4.5v-4a.5.5 0 0 1 .5-.5zM0 10.5a.5.5 0 0 1 .5-.5h4A1.5 1.5 0 0 1 6 11.5v4a.5.5 0 0 1-1 0v-4a.5.5 0 0 0-.5-.5h-4a.5.5 0 0 1-.5-.5zm10 1a1.5 1.5 0 0 1 1.5-1.5h4a.5.5 0 0 1 0 1h-4a.5.5 0 0 0-.5.5v4a.5.5 0 0 1-1 0v-4z"/>
-      </svg>
-      <svg v-else class="h-3.5 w-3.5" viewBox="0 0 16 16" fill="currentColor">
-        <path d="M1.5 1a.5.5 0 0 0-.5.5v4a.5.5 0 0 1-1 0v-4A1.5 1.5 0 0 1 1.5 0h4a.5.5 0 0 1 0 1h-4zM10 .5a.5.5 0 0 1 .5-.5h4A1.5 1.5 0 0 1 16 1.5v4a.5.5 0 0 1-1 0v-4a.5.5 0 0 0-.5-.5h-4a.5.5 0 0 1-.5-.5zM.5 10a.5.5 0 0 1 .5.5v4a.5.5 0 0 0 .5.5h4a.5.5 0 0 1 0 1h-4A1.5 1.5 0 0 1 0 14.5v-4a.5.5 0 0 1 .5-.5zm15 0a.5.5 0 0 1 .5.5v4A1.5 1.5 0 0 1 14.5 16h-4a.5.5 0 0 1 0-1h4a.5.5 0 0 0 .5-.5v-4a.5.5 0 0 1 .5-.5z"/>
-      </svg>
+      <Minimize2 v-if="props.isFullscreen" aria-hidden="true" class="h-3.5 w-3.5" />
+      <Maximize2 v-else aria-hidden="true" class="h-3.5 w-3.5" />
     </button>
 
     <WindowControls />

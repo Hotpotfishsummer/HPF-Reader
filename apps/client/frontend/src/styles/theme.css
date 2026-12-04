@@ -13,24 +13,52 @@
   --color-surface-sunken: oklch(94% 0.006 90);
   --color-text-primary: oklch(24% 0.01 260);
   --color-text-secondary: oklch(48% 0.01 260);
+  --color-text-tertiary: oklch(62% 0.01 260);
   --color-border-subtle: oklch(88% 0.006 90);
   --color-accent: oklch(62% 0.14 250);
   --color-accent-contrast: oklch(98% 0 0);
+  /* 语义状态色（success / warning / danger / info）：替换硬编码 emerald/amber/rose/sky。
+     - fg：状态色作为**文字**使用的档（浅色底下要用深一档，否则对比度不够）；
+     - contrast：状态色作为**填充**时的文字对比色；裸 color 用于 填充/点/边框。 */
+  --color-success: oklch(55% 0.14 155);
+  --color-success-contrast: oklch(99% 0.005 155);
+  --color-success-fg: oklch(42% 0.13 155);
+  --color-warning: oklch(78% 0.13 85);
+  --color-warning-contrast: oklch(25% 0.04 85);
+  --color-warning-fg: oklch(50% 0.12 80);
+  --color-danger: oklch(58% 0.19 25);
+  --color-danger-contrast: oklch(99% 0.005 20);
+  --color-danger-fg: oklch(50% 0.19 25);
+  --color-info: oklch(58% 0.12 245);
+  --color-info-contrast: oklch(99% 0.005 245);
+  --color-info-fg: oklch(48% 0.12 240);
   --radius-card: 0.75rem;
   --font-reading: 'Noto Serif CJK SC', 'Source Han Serif SC', 'Songti SC', serif;
-  --font-ui: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* 不再声明 Inter（从未通过 @font-face 加载过，白占空间）：直接走系统字体栈。 */
+  --font-ui: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans CJK SC', sans-serif;
 }
 
 /* 夜间模式：覆盖同一组语义 token（组件不需要写两套样式） */
 :root[data-theme='dark'] {
+  color-scheme: dark;
   --color-surface: oklch(20% 0.012 260);
   --color-surface-raised: oklch(25% 0.014 260);
   --color-surface-sunken: oklch(16% 0.012 260);
   --color-text-primary: oklch(92% 0.008 260);
   --color-text-secondary: oklch(72% 0.01 260);
+  --color-text-tertiary: oklch(62% 0.01 260);
   --color-border-subtle: oklch(32% 0.012 260);
   --color-accent: oklch(70% 0.13 250);
   --color-accent-contrast: oklch(18% 0 0);
+  /* 夜间状态色用更亮的变体，保证同等地对比可读 */
+  --color-success: oklch(75% 0.14 155);
+  --color-success-fg: oklch(80% 0.13 155);
+  --color-warning: oklch(82% 0.12 85);
+  --color-warning-fg: oklch(84% 0.11 85);
+  --color-danger: oklch(70% 0.18 20);
+  --color-danger-fg: oklch(78% 0.17 20);
+  --color-info: oklch(72% 0.11 245);
+  --color-info-fg: oklch(78% 0.11 245);
 }
 
 /* ---------- 阅读器专属变量（运行时可改，主题切换要"双写"：主文档 + renderer.setStyles） ---------- */
@@ -84,6 +112,14 @@ body,
 #app {
   block-size: 100%;
   margin: 0;
+}
+
+/*
+ * 原生控件配色跟随主题（滚动条 / select 下拉 / checkbox）：让暗色模式不只换图层。
+ * light 为默认；暗色由上面的 :root[data-theme='dark'] 覆盖为 dark。
+ */
+:root {
+  color-scheme: light;
 }
 
 body {

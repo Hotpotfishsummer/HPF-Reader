@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
+import { X } from 'lucide-vue-next'
 
 const emit = defineEmits<{
   close: []
@@ -49,11 +50,11 @@ async function handleSubmit(): Promise<void> {
           class="rounded p-1 text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)] transition"
           @click="emit('close')"
         >
-          ✕
+          <X aria-hidden="true" class="h-3.5 w-3.5" />
         </button>
       </div>
 
-      <div v-if="errorMessage" class="rounded-lg bg-red-500/10 border border-red-500/20 p-2.5 text-xs text-red-600 dark:text-red-400">
+      <div v-if="errorMessage" class="rounded-lg bg-danger/10 border border-danger/20 p-2.5 text-xs text-danger-fg dark:text-danger-fg">
         {{ errorMessage }}
       </div>
 

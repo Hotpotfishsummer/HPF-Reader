@@ -1,5 +1,6 @@
 import { join } from 'node:path'
 import { writeFile, mkdir } from 'node:fs/promises'
+import { pathToFileURL } from 'node:url'
 import { TestHarness, generateRunId } from './runner'
 import { runDockerBackendSuite } from './suite-backend'
 import { runAuthSuite } from './suite-auth'
@@ -17,6 +18,21 @@ async function main() {
   const rootDir = process.env['HPF_ROOT'] ?? process.cwd()
   const booksDir = process.env['HPF_BOOKS_DIR'] ?? join(rootDir, 'tests', 'fixtures', 'books')
   const outDir = process.env['HPF_REPORT_DIR'] ?? join(rootDir, 'tests', 'integration', 'evidence')
+
+  // ★ SSR bundle 跑在 Node 里，没有浏览器的 XMLHttpRequest；而 client 的上传路径
+  //   依赖 XHR（xhr.upload.onprogress 才能报进度 / 支持取消）。用前端已有 devDep
+  //   happy-dom（ESM-only，不打进 bundle，由 run-all.mjs 注入绝对路径）的 Window
+  //   注册最小 DOM 全局，让真实 client 代码能在 Node 下跑通上传。
+  if (
+    typeof (globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest === 'undefined' &&
+    process.env['HPF_HAPPYDOM_ENTRY']
+  ) {
+    const { Window: HappyDOMWindow } = await import(
+      pathToFileURL(process.env['HPF_HAPPYDOM_ENTRY']).href
+    ) as { Window: new (init?: { url?: string }) => { XMLHttpRequest: typeof XMLHttpRequest } }
+    const happyWindow = new HappyDOMWindow({ url: apiBase })
+    ;(globalThis as Record<string, unknown>)['XMLHttpRequest'] = happyWindow.XMLHttpRequest
+  }
 
   await mkdir(outDir, { recursive: true })
 

@@ -13,6 +13,20 @@ import {
   DEFAULT_ANNAS_URL,
 } from '@/stores/bookSources'
 import { useProxyStore } from '@/stores/proxy'
+import {
+  ArrowLeft,
+  BookOpen,
+  Download,
+  ExternalLink,
+  FolderOpen,
+  Info,
+  Link,
+  Lock,
+  RefreshCw,
+  Trash2,
+  X,
+  ArrowUpRight,
+} from 'lucide-vue-next'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -267,7 +281,7 @@ onBeforeUnmount(() => {
     v-if="toastMessage"
     class="fixed bottom-6 right-6 z-50 flex items-center gap-2 rounded-lg bg-[var(--color-surface-raised)] border border-[var(--color-accent)] px-4 py-2.5 text-sm font-medium shadow-xl text-[var(--color-text-primary)] transition-all"
   >
-    <span>✨</span>
+    <Info aria-hidden="true" class="h-4 w-4" />
     <span>{{ toastMessage }}</span>
   </div>
 
@@ -283,7 +297,7 @@ onBeforeUnmount(() => {
           title="退出内部浏览器，返回书源列表"
           @click="exitBrowser"
         >
-          <span>←</span>
+          <ArrowLeft aria-hidden="true" class="h-3.5 w-3.5" />
           <span>返回书源</span>
         </button>
 
@@ -294,7 +308,7 @@ onBeforeUnmount(() => {
           title="重新加载当前页面"
           @click="handleReloadIframe"
         >
-          ⟲
+          <RefreshCw aria-hidden="true" class="h-3.5 w-3.5" />
         </button>
 
         <!-- 复制链接按钮 -->
@@ -304,7 +318,7 @@ onBeforeUnmount(() => {
           title="复制当前网址"
           @click="handleCopyBrowserUrl"
         >
-          📋
+          <Link aria-hidden="true" class="h-3.5 w-3.5" />
         </button>
 
         <!-- 外部系统浏览器打开按钮 -->
@@ -314,14 +328,14 @@ onBeforeUnmount(() => {
           title="若页面受盾拦截，点击在系统默认浏览器中打开"
           @click="handleOpenInExternalBrowser()"
         >
-          ↗️
+          <ExternalLink aria-hidden="true" class="h-3.5 w-3.5" />
         </button>
       </div>
 
       <!-- 中间地址栏与导航输入 -->
       <form class="flex flex-1 min-w-[220px] max-w-2xl items-center gap-1.5" @submit.prevent="handleBrowserNavigate">
         <div class="relative flex flex-1 items-center">
-          <span class="absolute left-2.5 text-xs text-emerald-500">🔒</span>
+          <Lock aria-hidden="true" class="absolute left-2.5 h-3 w-3 text-success-fg" />
           <input
             v-model="browserInputUrl"
             type="text"
@@ -345,7 +359,7 @@ onBeforeUnmount(() => {
           title="内置查看 Z-Library 维基百科词条"
           @click="enterBrowser(WIKI_ZLIB_URL)"
         >
-          📖 Z-Lib 词条
+          <BookOpen class="mr-1 inline h-3.5 w-3.5" /> Z-Lib 词条
         </button>
         <button
           type="button"
@@ -353,7 +367,7 @@ onBeforeUnmount(() => {
           title="内置查看 Anna's Archive 维基百科词条"
           @click="enterBrowser(WIKI_ANNAS_URL)"
         >
-          📖 Anna 词条
+          <BookOpen class="mr-1 inline h-3.5 w-3.5" /> Anna 词条
         </button>
         <button
           type="button"
@@ -361,7 +375,7 @@ onBeforeUnmount(() => {
           title="在系统浏览器中打开 Z-Library"
           @click="handleOpenInExternalBrowser(sources.zlibUrl)"
         >
-          🌐 Z-Lib ↗
+          <ExternalLink class="mr-1 inline h-3.5 w-3.5" /> Z-Lib
         </button>
         <button
           type="button"
@@ -369,7 +383,7 @@ onBeforeUnmount(() => {
           title="在系统浏览器中打开 Anna's Archive"
           @click="handleOpenInExternalBrowser(sources.annasUrl)"
         >
-          🌐 Anna's ↗
+          <ExternalLink class="mr-1 inline h-3.5 w-3.5" /> Anna's
         </button>
       </div>
 
@@ -383,7 +397,7 @@ onBeforeUnmount(() => {
         >
           <span
             class="h-1.5 w-1.5 rounded-full"
-            :class="proxy.enabled ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'"
+            :class="proxy.enabled ? 'bg-success animate-pulse' : 'bg-[var(--color-text-tertiary)]'"
           />
           <span>{{ proxy.enabled ? '代理' : '直连' }}</span>
         </RouterLink>
@@ -394,7 +408,7 @@ onBeforeUnmount(() => {
           class="relative rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-2.5 py-1 text-xs font-semibold text-[var(--color-text-primary)] hover:border-[var(--color-accent)] transition"
           @click="showDownloadsDrawer = !showDownloadsDrawer"
         >
-          <span>⬇️ 下载与入库</span>
+          <span class="inline-flex items-center gap-1.5"><Download aria-hidden="true" class="h-3.5 w-3.5" />下载与入库</span>
           <span
             v-if="downloads.length > 0"
             class="ml-1 rounded-full bg-[var(--color-accent)] px-1.5 py-0.2 text-[10px] text-white"
@@ -434,7 +448,7 @@ onBeforeUnmount(() => {
             class="text-xs text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]"
             @click="showDownloadsDrawer = false"
           >
-            ✕ 关闭
+            <X aria-hidden="true" class="mr-1 inline h-3.5 w-3.5" />关闭
           </button>
         </div>
 
@@ -444,14 +458,14 @@ onBeforeUnmount(() => {
             class="flex-1 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface)] py-1.5 text-xs font-medium text-[var(--color-text-primary)] hover:border-[var(--color-accent)] transition"
             @click="handleOpenDownloadsFolder"
           >
-            📂 打开下载目录
+            <FolderOpen aria-hidden="true" class="mr-1 inline h-3.5 w-3.5" />打开下载目录
           </button>
           <button
             type="button"
             class="rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-3 py-1.5 text-xs font-medium text-[var(--color-text-primary)] hover:border-[var(--color-accent)] transition"
             @click="refreshDownloads"
           >
-            🔄 刷新
+            <RefreshCw aria-hidden="true" class="mr-1 inline h-3 w-3" />刷新
           </button>
         </div>
 
@@ -467,7 +481,7 @@ onBeforeUnmount(() => {
             class="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface)] p-2.5 space-y-2"
           >
             <div class="flex items-center justify-between gap-2">
-              <span class="rounded bg-sky-500/10 px-1 py-0.5 font-mono text-[9px] font-bold uppercase text-sky-600">
+              <span class="rounded bg-info/10 px-1 py-0.5 font-mono text-[9px] font-bold uppercase text-info-fg">
                 {{ item.filename.split('.').pop() || 'BOOK' }}
               </span>
               <span class="font-medium text-xs text-[var(--color-text-primary)] truncate flex-1" :title="item.filename">
@@ -475,11 +489,11 @@ onBeforeUnmount(() => {
               </span>
               <button
                 type="button"
-                class="text-xs text-red-500 hover:opacity-80"
+                class="text-xs text-danger-fg hover:opacity-80"
                 title="删除"
                 @click="handleDeleteDownload(item.filename)"
               >
-                🗑️
+                <Trash2 aria-hidden="true" class="h-3.5 w-3.5" />
               </button>
             </div>
 
@@ -491,7 +505,7 @@ onBeforeUnmount(() => {
                 :disabled="importingFile === item.filename"
                 @click="handleImportToLibrary(item)"
               >
-                {{ importingFile === item.filename ? '导入中…' : '📥 导入书库' }}
+                {{ importingFile === item.filename ? '导入中…' : '导入书库' }}
               </button>
             </div>
           </div>
@@ -541,12 +555,12 @@ onBeforeUnmount(() => {
       >
         <span
           class="h-2 w-2 rounded-full"
-          :class="proxy.enabled ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'"
+          :class="proxy.enabled ? 'bg-success animate-pulse' : 'bg-[var(--color-text-tertiary)]'"
         />
         <span class="font-medium">
           {{ proxy.enabled ? `${t('discover.proxyEnabled')} (${proxy.type.toUpperCase()} ${proxy.host}:${proxy.port})` : t('discover.proxyDisabled') }}
         </span>
-        <span class="text-[10px] text-[var(--color-accent)]">配置 ↗</span>
+        <span class="inline-flex items-center gap-0.5 text-[10px] text-[var(--color-accent)]">配置<ArrowUpRight aria-hidden="true" class="h-2.5 w-2.5" /></span>
       </RouterLink>
     </div>
 
@@ -578,7 +592,7 @@ onBeforeUnmount(() => {
         <div class="space-y-3">
           <div class="flex items-center justify-between">
             <div class="flex items-center gap-2.5">
-              <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 font-black text-lg">
+              <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-success/10 text-success-fg font-black text-lg">
                 Z
               </div>
               <div>
@@ -590,7 +604,7 @@ onBeforeUnmount(() => {
                 </p>
               </div>
             </div>
-            <span class="rounded bg-emerald-500/10 px-2 py-0.5 text-[10px] font-semibold text-emerald-600">
+            <span class="rounded bg-success/10 px-2 py-0.5 text-[10px] font-semibold text-success-fg">
               推荐书源
             </span>
           </div>
@@ -622,15 +636,15 @@ onBeforeUnmount(() => {
                 {{ t('discover.resetUrl') }}
               </button>
             </div>
-            <div v-if="zlibSavedTip" class="text-[11px] text-emerald-600 font-medium">
-              ✓ 网址已保存
+            <div v-if="zlibSavedTip" class="text-[11px] text-success-fg font-medium">
+              <CheckCircle2 aria-hidden="true" class="mr-1 inline h-3 w-3" />网址已保存
             </div>
           </div>
 
           <!-- 维基百科信息框提示（用户指示要求） -->
-          <div class="rounded-lg bg-amber-500/10 border border-amber-500/20 p-3 text-xs text-[var(--color-text-primary)] space-y-1.5 leading-relaxed">
+          <div class="rounded-lg bg-warning/10 border border-warning/20 p-3 text-xs text-[var(--color-text-primary)] space-y-1.5 leading-relaxed">
             <div class="flex items-start gap-1.5">
-              <span class="text-amber-500 mt-0.5 font-bold">ℹ</span>
+              <Info aria-hidden="true" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning-fg" />
               <div>
                 <span>{{ ZLIB_INFO_TIP }}</span>
               </div>
@@ -645,7 +659,7 @@ onBeforeUnmount(() => {
             class="flex-1 rounded-lg bg-[var(--color-accent)] px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:opacity-90 transition active:scale-[0.98] flex items-center justify-center gap-1.5"
             @click="handleOpenInExternalBrowser(sources.zlibUrl)"
           >
-            <span>🌐</span>
+            <ExternalLink aria-hidden="true" class="h-3.5 w-3.5" />
             <span>{{ t('discover.openInSystemBrowser') }}</span>
           </button>
           <button
@@ -653,7 +667,7 @@ onBeforeUnmount(() => {
             class="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-sunken)] px-3 py-2 text-xs font-medium text-[var(--color-text-primary)] hover:border-[var(--color-accent)] hover:text-[var(--color-accent)] transition flex items-center gap-1.5"
             @click="enterBrowser(WIKI_ZLIB_URL)"
           >
-            <span>📖</span>
+            <BookOpen aria-hidden="true" class="h-3.5 w-3.5" />
             <span>{{ t('discover.openWiki') }}</span>
           </button>
         </div>
@@ -664,7 +678,7 @@ onBeforeUnmount(() => {
         <div class="space-y-3">
           <div class="flex items-center justify-between">
             <div class="flex items-center gap-2.5">
-              <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600 font-black text-lg">
+              <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-info/10 text-info-fg font-black text-lg">
                 A
               </div>
               <div>
@@ -676,7 +690,7 @@ onBeforeUnmount(() => {
                 </p>
               </div>
             </div>
-            <span class="rounded bg-sky-500/10 px-2 py-0.5 text-[10px] font-semibold text-sky-600">
+            <span class="rounded bg-info/10 px-2 py-0.5 text-[10px] font-semibold text-info-fg">
               元搜索引擎
             </span>
           </div>
@@ -708,15 +722,15 @@ onBeforeUnmount(() => {
                 {{ t('discover.resetUrl') }}
               </button>
             </div>
-            <div v-if="annasSavedTip" class="text-[11px] text-sky-600 font-medium">
-              ✓ 网址已保存
+            <div v-if="annasSavedTip" class="text-[11px] text-info-fg font-medium">
+              <CheckCircle2 aria-hidden="true" class="mr-1 inline h-3 w-3" />网址已保存
             </div>
           </div>
 
           <!-- 维基百科信息框提示（用户指示要求） -->
-          <div class="rounded-lg bg-sky-500/10 border border-sky-500/20 p-3 text-xs text-[var(--color-text-primary)] space-y-1.5 leading-relaxed">
+          <div class="rounded-lg bg-info/10 border border-info/20 p-3 text-xs text-[var(--color-text-primary)] space-y-1.5 leading-relaxed">
             <div class="flex items-start gap-1.5">
-              <span class="text-sky-500 mt-0.5 font-bold">ℹ</span>
+              <Info aria-hidden="true" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-info-fg" />
               <div>
                 <span>{{ ANNAS_INFO_TIP }}</span>
               </div>
@@ -731,7 +745,7 @@ onBeforeUnmount(() => {
             class="flex-1 rounded-lg bg-[var(--color-accent)] px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:opacity-90 transition active:scale-[0.98] flex items-center justify-center gap-1.5"
             @click="handleOpenInExternalBrowser(sources.annasUrl)"
           >
-            <span>🌐</span>
+            <ExternalLink aria-hidden="true" class="h-3.5 w-3.5" />
             <span>{{ t('discover.openInSystemBrowser') }}</span>
           </button>
           <button
@@ -739,7 +753,7 @@ onBeforeUnmount(() => {
             class="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-sunken)] px-3 py-2 text-xs font-medium text-[var(--color-text-primary)] hover:border-[var(--color-accent)] hover:text-[var(--color-accent)] transition flex items-center gap-1.5"
             @click="enterBrowser(WIKI_ANNAS_URL)"
           >
-            <span>📖</span>
+            <BookOpen aria-hidden="true" class="h-3.5 w-3.5" />
             <span>{{ t('discover.openWiki') }}</span>
           </button>
         </div>
@@ -763,7 +777,7 @@ onBeforeUnmount(() => {
             class="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-3 py-1.5 text-xs font-medium text-[var(--color-text-primary)] hover:border-[var(--color-accent)] transition"
             @click="handleOpenDownloadsFolder"
           >
-            📂 {{ t('discover.openFolder') }}
+            <FolderOpen aria-hidden="true" class="mr-1 inline h-3 w-3" /> {{ t('discover.openFolder') }}
           </button>
           <button
             type="button"
@@ -771,7 +785,7 @@ onBeforeUnmount(() => {
             :disabled="loadingDownloads"
             @click="refreshDownloads"
           >
-            🔄 刷新
+            <RefreshCw aria-hidden="true" class="mr-1 inline h-3 w-3" />刷新
           </button>
         </div>
       </div>
@@ -802,7 +816,7 @@ onBeforeUnmount(() => {
             {{ isDownloading ? t('discover.downloading') : '开始下载' }}
           </button>
         </div>
-        <div v-if="directDownloadError" class="text-xs text-red-500">
+        <div v-if="directDownloadError" class="text-xs text-danger-fg">
           下载失败: {{ directDownloadError }}
         </div>
       </form>
@@ -820,7 +834,7 @@ onBeforeUnmount(() => {
         >
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2">
-              <span class="rounded bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-sky-600">
+              <span class="rounded bg-info/10 px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase text-info-fg">
                 {{ item.filename.split('.').pop() || 'BOOK' }}
               </span>
               <span class="font-medium text-sm text-[var(--color-text-primary)] truncate" :title="item.filename">
@@ -841,15 +855,15 @@ onBeforeUnmount(() => {
               :disabled="importingFile === item.filename"
               @click="handleImportToLibrary(item)"
             >
-              {{ importingFile === item.filename ? '导入中…' : '📥 ' + t('discover.importToLibrary') }}
+              {{ importingFile === item.filename ? '导入中…' : t('discover.importToLibrary') }}
             </button>
             <button
               type="button"
-              class="rounded-lg border border-[var(--color-border-subtle)] px-2.5 py-1.5 text-xs text-red-500 hover:bg-red-500/10 transition"
+              class="rounded-lg border border-[var(--color-border-subtle)] px-2.5 py-1.5 text-xs text-danger-fg hover:bg-danger/10 transition"
               title="删除下载文件"
               @click="handleDeleteDownload(item.filename)"
             >
-              🗑️
+              <Trash2 aria-hidden="true" class="h-3.5 w-3.5" />
             </button>
           </div>
         </div>

@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import type { AnnotationItem } from '../annotationStore'
 import type { FoliateEngine } from '../useFoliateEngine'
 import ReaderSearchPanel from './ReaderSearchPanel.vue'
+import { Bookmark, Pencil, StickyNote, X } from 'lucide-vue-next'
 
 export type DrawerTab = 'toc' | 'annotations' | 'bookmarks' | 'search'
 
@@ -169,7 +170,7 @@ async function copyMarkdownExport(): Promise<void> {
         class="rounded p-1 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]"
         @click="emit('close')"
       >
-        ✕
+        <X aria-hidden="true" class="h-3 w-3" />
       </button>
     </div>
 
@@ -259,15 +260,15 @@ async function copyMarkdownExport(): Promise<void> {
                   :title="t('reader.editNote')"
                   @click.stop="emit('editNote', ann)"
                 >
-                  ✎
+                  <Pencil aria-hidden="true" class="h-3 w-3" />
                 </button>
                 <button
                   type="button"
-                  class="rounded px-1 text-[10px] hover:text-red-600"
+                  class="rounded px-1 text-[10px] hover:text-danger-fg"
                   :title="t('common.delete')"
                   @click.stop="emit('deleteAnnotation', ann)"
                 >
-                  ✕
+                  <X aria-hidden="true" class="h-3 w-3" />
                 </button>
               </div>
             </div>
@@ -290,7 +291,7 @@ async function copyMarkdownExport(): Promise<void> {
         <input
           v-model="bookmarkSearch"
           type="text"
-          class="w-full rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-2 py-1 text-xs text-[var(--color-text-primary)] placeholder-[var(--color-text-tertiary)] outline-none focus:border-amber-400"
+          class="w-full rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-2 py-1 text-xs text-[var(--color-text-primary)] placeholder-[var(--color-text-tertiary)] outline-none focus:border-warning"
           :placeholder="t('reader.searchBookmarks') || '搜索书签…'"
         />
       </div>
@@ -304,12 +305,12 @@ async function copyMarkdownExport(): Promise<void> {
           <li
             v-for="b in filteredBookmarks"
             :key="b.id"
-            class="group rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface)] p-2.5 text-xs hover:border-amber-400/50 transition cursor-pointer shadow-xs"
+            class="group rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface)] p-2.5 text-xs hover:border-warning/50 transition cursor-pointer shadow-xs"
             @click="emit('jumpAnnotation', b)"
           >
             <div class="flex items-center justify-between text-[10px] text-[var(--color-text-tertiary)] mb-1">
-              <span class="flex items-center gap-1.5 font-semibold text-amber-500">
-                <span>★</span>
+              <span class="flex items-center gap-1.5 font-semibold text-warning-fg">
+                <Bookmark aria-hidden="true" class="h-3 w-3" fill="currentColor" />
                 <span>{{ b.chapterTitle || t('reader.title') }}</span>
                 <span v-if="b.progression != null" class="text-[var(--color-text-tertiary)] font-normal">
                   ({{ b.progression }}%)
@@ -319,28 +320,29 @@ async function copyMarkdownExport(): Promise<void> {
               <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
                 <button
                   type="button"
-                  class="rounded px-1 text-[10px] hover:text-amber-500"
+                  class="rounded px-1 text-[10px] hover:text-warning-fg"
                   :title="t('reader.editNote')"
                   @click.stop="emit('editNote', b)"
                 >
-                  ✎
+                  <Pencil aria-hidden="true" class="h-3 w-3" />
                 </button>
                 <button
                   type="button"
-                  class="rounded px-1 text-[10px] hover:text-red-600"
+                  class="rounded px-1 text-[10px] hover:text-danger-fg"
                   :title="t('common.delete')"
                   @click.stop="emit('deleteAnnotation', b)"
                 >
-                  ✕
+                  <X aria-hidden="true" class="h-3 w-3" />
                 </button>
               </div>
             </div>
 
-            <p v-if="b.text" class="line-clamp-2 text-[11px] text-[var(--color-text-secondary)] italic border-l-2 pl-2 border-amber-400 bg-amber-500/5 py-0.5 rounded-r">
+            <p v-if="b.text" class="line-clamp-2 text-[11px] text-[var(--color-text-secondary)] italic border-l-2 pl-2 border-warning bg-warning/5 py-0.5 rounded-r">
               “{{ b.text }}”
             </p>
-            <p v-if="b.note" class="mt-1 text-[11px] text-[var(--color-text-primary)] bg-[var(--color-surface-sunken)] p-1 rounded font-medium">
-              💭 {{ b.note }}
+            <p v-if="b.note" class="mt-1 flex items-start gap-1 text-[11px] text-[var(--color-text-primary)] bg-[var(--color-surface-sunken)] p-1 rounded font-medium">
+              <StickyNote aria-hidden="true" class="mt-0.5 h-3 w-3 shrink-0 text-warning-fg" />
+              {{ b.note }}
             </p>
             <p class="mt-1 text-[10px] text-[var(--color-text-tertiary)]">
               {{ b.createdAt.slice(0, 16).replace('T', ' ') }}

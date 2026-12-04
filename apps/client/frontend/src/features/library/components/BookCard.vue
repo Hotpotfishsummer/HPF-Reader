@@ -167,7 +167,7 @@ function formatSize(bytes: number): string {
         <span
           v-else-if="props.canUpload && props.inCloud"
           data-testid="book-in-cloud"
-          class="inline-flex h-8 w-8 items-center justify-center text-emerald-600 dark:text-emerald-400"
+          class="inline-flex h-8 w-8 items-center justify-center text-success-fg text-success-fg"
           :aria-label="t('library.cloudUploaded')"
           :title="t('library.cloudUploaded')"
         >
@@ -189,7 +189,7 @@ function formatSize(bytes: number): string {
           v-if="props.removable"
           type="button"
           data-testid="book-remove"
-          class="hpf-press hpf-focus inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--color-text-secondary)] transition hover:text-red-600"
+          class="hpf-press hpf-focus inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--color-text-secondary)] transition hover:text-danger-fg"
           :aria-label="t('library.delete')"
           :title="t('library.delete')"
           @click="emit('remove')"

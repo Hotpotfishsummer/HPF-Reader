@@ -1,11 +1,11 @@
 {
-  "runId": "mwd4v13fugs2",
-  "executedAt": "2026-11-12T05:54:32.469Z",
+  "runId": "mx8swef7zgfs",
+  "executedAt": "2026-12-04T09:48:25.402Z",
   "summary": {
-    "total": 72,
-    "passed": 72,
+    "total": 73,
+    "passed": 73,
     "failed": 0,
-    "totalDurationMs": 1098
+    "totalDurationMs": 7863
   },
   "checks": [
     {
@@ -13,8 +13,8 @@
       "id": "BK-01",
       "name": "API 存活探针 /healthz 返回 status=ok",
       "ok": true,
-      "detail": "{\"status\":\"ok\",\"time\":\"2026-11-12T05:54:31Z\"}",
-      "durationMs": 27
+      "detail": "{\"status\":\"ok\",\"time\":\"2026-12-04T09:48:17Z\"}",
+      "durationMs": 15
     },
     {
       "suite": "Docker-Backend",
@@ -29,8 +29,8 @@
       "id": "BK-03",
       "name": "API Prometheus 指标端点 /metrics 正常暴露 http 指标",
       "ok": true,
-      "detail": "Length: 9491 bytes, has uptime & requests",
-      "durationMs": 14
+      "detail": "Length: 1658 bytes, has uptime & requests",
+      "durationMs": 2
     },
     {
       "suite": "Docker-Backend",
@@ -42,18 +42,26 @@
     },
     {
       "suite": "Auth & Multi-Device",
-      "id": "AU-01",
-      "name": "新用户注册：返回 AccessToken、RefreshToken 及用户资料",
+      "id": "AU-00",
+      "name": "账号由服务器端 createuser 创建（无公开注册入口）",
       "ok": true,
-      "detail": "user.id: efec70fa-086f-4bbe-8e45-3080f17e4db6, expiresIn: 900",
-      "durationMs": 56
+      "detail": "auth-user-mx8swef7zgfs@example.com",
+      "durationMs": 2132
+    },
+    {
+      "suite": "Auth & Multi-Device",
+      "id": "AU-01",
+      "name": "登录：返回 AccessToken、RefreshToken 及用户资料",
+      "ok": true,
+      "detail": "user.id: 5ac487af-8755-4292-9148-6ff236e39052, expiresIn: 900",
+      "durationMs": 157
     },
     {
       "suite": "Auth & Multi-Device",
       "id": "AU-02",
-      "name": "重复注册同一邮箱返回 409 conflict",
+      "name": "POST /v1/auth/register = 404（不提供公开注册；403 也不行）",
       "ok": true,
-      "detail": "重复邮箱注册: actual HTTP 409 [conflict] email already registered",
+      "detail": "注册端点已移除: actual HTTP 404 [http_error] 404 Not Found",
       "durationMs": 0
     },
     {
@@ -69,8 +77,8 @@
       "id": "AU-04",
       "name": "携带有效 Bearer Token 获取个人资料 (GET /v1/me)",
       "ok": true,
-      "detail": "me: auth-user-mwd4v13fugs2@example.com",
-      "durationMs": 18
+      "detail": "me: auth-user-mx8swef7zgfs@example.com",
+      "durationMs": 3
     },
     {
       "suite": "Auth & Multi-Device",
@@ -78,7 +86,7 @@
       "name": "设备 B 登录同一账号获取独立令牌对",
       "ok": true,
       "detail": "Device B got distinct access & refresh token",
-      "durationMs": 58
+      "durationMs": 90
     },
     {
       "suite": "Auth & Multi-Device",
@@ -86,7 +94,7 @@
       "name": "服务端登记设备清单包含设备 A 与设备 B",
       "ok": true,
       "detail": "Device count: 2",
-      "durationMs": 18
+      "durationMs": 5
     },
     {
       "suite": "Auth & Multi-Device",
@@ -94,7 +102,7 @@
       "name": "调用 refresh 接口获得新令牌对（令牌轮换）",
       "ok": true,
       "detail": "New refresh token generated",
-      "durationMs": 18
+      "durationMs": 26
     },
     {
       "suite": "Auth & Multi-Device",
@@ -117,8 +125,8 @@
       "id": "BK-U01",
       "name": "创建书籍元数据：Alice in Wonderland (EPUB)",
       "ok": true,
-      "detail": "ID: 60053e13-405c-4d35-90c3-1b7b72dc0c57",
-      "durationMs": 13
+      "detail": "ID: 6f551ef2-d624-48e4-a547-cc25c671f149",
+      "durationMs": 32
     },
     {
       "suite": "Books & Upload",
@@ -126,15 +134,15 @@
       "name": "上传 Alice in Wonderland 文件流 (133.6 KB)",
       "ok": true,
       "detail": "Status: 200, deduplicated: true, size: 136756",
-      "durationMs": 17
+      "durationMs": 73
     },
     {
       "suite": "Books & Upload",
       "id": "BK-U03",
       "name": "创建书籍元数据：Frankenstein (EPUB, 287.3 KB)",
       "ok": true,
-      "detail": "ID: 4a628729-f5ec-49ee-9ac0-ff84ef7e6ffb",
-      "durationMs": 14
+      "detail": "ID: fc1d9c9f-3121-4dc9-9c59-7b97bf13f211",
+      "durationMs": 8
     },
     {
       "suite": "Books & Upload",
@@ -142,7 +150,7 @@
       "name": "上传 Frankenstein 文件流并写入存储",
       "ok": true,
       "detail": "Status: 200, size: 294175",
-      "durationMs": 18
+      "durationMs": 27
     },
     {
       "suite": "Books & Upload",
@@ -150,7 +158,7 @@
       "name": "秒传去重：重复上传同一文件流立即返回 200 且 deduplicated=true",
       "ok": true,
       "detail": "Status: 200, deduplicated: true",
-      "durationMs": 13
+      "durationMs": 30
     },
     {
       "suite": "Books & Upload",
@@ -165,8 +173,8 @@
       "id": "BK-U07",
       "name": "创建书籍元数据：Pride and Prejudice (EPUB, 594.9 KB)",
       "ok": true,
-      "detail": "ID: 1260bea3-3200-44d5-bd38-690246744153",
-      "durationMs": 4
+      "detail": "ID: 1850754d-9d95-44f7-afa5-88adf4d25f04",
+      "durationMs": 8
     },
     {
       "suite": "Books & Upload",
@@ -174,7 +182,7 @@
       "name": "上传 Pride and Prejudice 大文件流",
       "ok": true,
       "detail": "Status: 200, size: 609138",
-      "durationMs": 7
+      "durationMs": 20
     },
     {
       "suite": "Books & Upload",
@@ -198,7 +206,7 @@
       "name": "更新书籍元数据 (PATCH /v1/books/{id})",
       "ok": true,
       "detail": "title: Alice's Adventures in Wonderland (Annotated), readingState: reading",
-      "durationMs": 4
+      "durationMs": 15
     },
     {
       "suite": "Books & Upload",
@@ -206,7 +214,7 @@
       "name": "软删除书籍 (DELETE /v1/books/{id})",
       "ok": true,
       "detail": "",
-      "durationMs": 4
+      "durationMs": 17
     },
     {
       "suite": "Books & Upload",
@@ -221,32 +229,32 @@
       "id": "SP-01",
       "name": "设备 A 推送阅读进度 (0.25)：服务端接纳并分配单调游标",
       "ok": true,
-      "detail": "pushed: 1, cursor: 289",
-      "durationMs": 11
+      "detail": "pushed: 1, cursor: 16",
+      "durationMs": 25
     },
     {
       "suite": "Sync-Progress",
       "id": "SP-02",
       "name": "设备 B 执行快照同步 (snapshot)：精准拿到设备 A 的最新进度 0.25",
       "ok": true,
-      "detail": "Local prog: 0.25, cursor: 289",
-      "durationMs": 3
+      "detail": "Local prog: 0.25, cursor: 16",
+      "durationMs": 4
     },
     {
       "suite": "Sync-Progress",
       "id": "SP-03",
       "name": "设备 B 增量 pull：基于 cursor 断点续传捕获 0.50 前进",
       "ok": true,
-      "detail": "Changes: 1, cursor: 289 -> 290",
-      "durationMs": 3
+      "detail": "Changes: 1, cursor: 16 -> 17",
+      "durationMs": 2
     },
     {
       "suite": "Sync-Progress",
       "id": "SP-04",
       "name": "陈旧 HLC 进度写入：服务端判定 older_hlc，忽略变更且不推进游标",
       "ok": true,
-      "detail": "reasons: [\"older_hlc\"], cursor: 290",
-      "durationMs": 4
+      "detail": "reasons: [\"older_hlc\"], cursor: 17",
+      "durationMs": 22
     },
     {
       "suite": "Sync-Progress",
@@ -262,7 +270,7 @@
       "name": "未声明 explicitRewind 的倒退被服务端拒收 (stale_no_rewind)",
       "ok": true,
       "detail": "Reasons: [\"stale_no_rewind\"]",
-      "durationMs": 6
+      "durationMs": 20
     },
     {
       "suite": "Sync-Progress",
@@ -277,8 +285,8 @@
       "id": "SP-08",
       "name": "重复提交相同 opId 操作：服务端返回 applied + reason: duplicate，游标不递增",
       "ok": true,
-      "detail": "status: applied, reason: duplicate, cursor: 292",
-      "durationMs": 4
+      "detail": "status: applied, reason: duplicate, cursor: 19",
+      "durationMs": 12
     },
     {
       "suite": "Sync-Progress",
@@ -294,15 +302,15 @@
       "name": "设备 A 创建高亮划线标注并推送到服务端",
       "ok": true,
       "detail": "applied: 1, text: \"Curiouser and curiouser!\"",
-      "durationMs": 14
+      "durationMs": 20
     },
     {
       "suite": "Sync-Annotations",
       "id": "AN-02",
       "name": "设备 B 增量 pull：捕获设备 A 新建的划线标注",
       "ok": true,
-      "detail": "Device B got annotation: 01a1ce52-71d7-7000-9d06-9d0ecfc4c024",
-      "durationMs": 4
+      "detail": "Device B got annotation: 01a24074-70f4-7000-84c5-c48032d4086a",
+      "durationMs": 3
     },
     {
       "suite": "Sync-Annotations",
@@ -310,7 +318,7 @@
       "name": "设备 A 修改标注颜色与笔记，设备 B 增量 pull 获取最新内容",
       "ok": true,
       "detail": "Color: #ff5500, note: \"Updated note on wonderland\"",
-      "durationMs": 3
+      "durationMs": 2
     },
     {
       "suite": "Sync-Annotations",
@@ -318,7 +326,7 @@
       "name": "设备 A 软删除标注（写入 tombstone 墓碑标记）",
       "ok": true,
       "detail": "",
-      "durationMs": 9
+      "durationMs": 23
     },
     {
       "suite": "Sync-Annotations",
@@ -326,7 +334,7 @@
       "name": "设备 B 增量 pull：墓碑生效，本地投影移除该标注",
       "ok": true,
       "detail": "Annotation successfully cleared from local state",
-      "durationMs": 3
+      "durationMs": 2
     },
     {
       "suite": "Sync-Annotations",
@@ -334,7 +342,7 @@
       "name": "抗复活防御 (Remove-Wins)：陈旧写入无法复活已被墓碑删除的标注",
       "ok": true,
       "detail": "Server adjudication: [\"tombstone_wins\"]",
-      "durationMs": 6
+      "durationMs": 19
     },
     {
       "suite": "Sync-Annotations",
@@ -342,14 +350,14 @@
       "name": "服务端直接通过 REST API 创建批注，被客户端增量同步无缝捕获",
       "ok": true,
       "detail": "",
-      "durationMs": 6
+      "durationMs": 17
     },
     {
       "suite": "Sync-Annotations",
       "id": "AN-08",
       "name": "设备 A pull 获取服务端直建批注并成功合并",
       "ok": true,
-      "detail": "Annotation ID: 42909955-eba7-446f-ae2e-eeea9c29130a",
+      "detail": "Annotation ID: 29a9d4f7-c005-4792-afd9-ec38e65e7dfd",
       "durationMs": 3
     },
     {
@@ -382,7 +390,7 @@
       "name": "恢复网络连接后触发同步：批量出栈并成功提交至服务端",
       "ok": true,
       "detail": "pushed: 3, applied: 3, remaining outbox: 0",
-      "durationMs": 10
+      "durationMs": 19
     },
     {
       "suite": "Multi-Tenant",
@@ -390,7 +398,7 @@
       "name": "租户 Bob 访问个人书库：列表为空，看不到租户 Alice 的任何书籍",
       "ok": true,
       "detail": "Items: 0",
-      "durationMs": 3
+      "durationMs": 2
     },
     {
       "suite": "Multi-Tenant",
@@ -414,7 +422,7 @@
       "name": "租户 Bob 拉取同步快照：无书籍、无进度、无批注",
       "ok": true,
       "detail": "books=0, progress=0, ann=0",
-      "durationMs": 3
+      "durationMs": 2
     },
     {
       "suite": "Multi-Tenant",
@@ -437,7 +445,7 @@
       "id": "SA-01",
       "name": "地址归一化：去空白/补协议/去尾斜杠；空串回落默认地址",
       "ok": true,
-      "detail": "[\"https://books.example.com\",\"http://192.168.1.10:8080\",\"http://127.0.0.1:8080\",\"http://127.0.0.1:8080\"]",
+      "detail": "[\"https://books.example.com\",\"http://192.168.1.10:8080\",\"https://library.coldpotfish.lat\",\"http://127.0.0.1:8080\"]",
       "durationMs": 0
     },
     {
@@ -461,8 +469,8 @@
       "id": "SA-04",
       "name": "连接探测：真实服务端 /healthz 返回 ok（设置页「测试连接」的底层能力）",
       "ok": true,
-      "detail": "ok=true, 3ms, status=ok",
-      "durationMs": 3
+      "detail": "ok=true, 2ms, status=ok",
+      "durationMs": 2
     },
     {
       "suite": "Server-Address",
@@ -470,7 +478,7 @@
       "name": "连接探测：不可达地址必须如实返回失败（不伪装成功）",
       "ok": true,
       "detail": "ok=false, message=fetch failed",
-      "durationMs": 1
+      "durationMs": 0
     },
     {
       "suite": "Server-Address",
@@ -510,14 +518,14 @@
       "name": "新设备登录后拉取云端书库列表",
       "ok": true,
       "detail": "云端书籍 4 本",
-      "durationMs": 4
+      "durationMs": 3
     },
     {
       "suite": "Book-File-Sync",
       "id": "BF-02",
       "name": "内容哈希是跨端身份键：云端条目能与本地文件（sha256）一一对上",
       "ok": true,
-      "detail": "found=true, id=60053e13-405c-4d35-90c3-1b7b72dc0c57",
+      "detail": "found=true, id=6f551ef2-d624-48e4-a547-cc25c671f149",
       "durationMs": 0
     },
     {
@@ -526,7 +534,7 @@
       "name": "下载云端书籍文件（客户端 books.getFileBytes）",
       "ok": true,
       "detail": "136756 bytes",
-      "durationMs": 4
+      "durationMs": 2
     },
     {
       "suite": "Book-File-Sync",
@@ -558,14 +566,14 @@
       "name": "B 机器在下载后的书上写入笔记并推送（文件同步 + 阅读数据同步同一身份）",
       "ok": true,
       "detail": "pushed=1, applied=1, rejected=0, errors=0",
-      "durationMs": 10
+      "durationMs": 38
     },
     {
       "suite": "Book-File-Sync",
       "id": "BF-08",
       "name": "A 机器 bootstrap 后能看到 B 的笔记（跨端收敛到同一 bookId）",
       "ok": true,
-      "detail": "text=B 机器下载后写下的笔记, bookId=60053e13-405c-4d35-90c3-1b7b72dc0c57",
+      "detail": "text=B 机器下载后写下的笔记, bookId=6f551ef2-d624-48e4-a547-cc25c671f149",
       "durationMs": 0
     },
     {

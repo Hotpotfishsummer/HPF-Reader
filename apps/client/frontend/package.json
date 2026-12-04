@@ -19,14 +19,12 @@
     "make:sample": "node scripts/make-sample-epub.mjs"
   },
   "dependencies": {
-    "@floating-ui/vue": "^2.0.1",
     "@tanstack/vue-query": "^5.105.2",
-    "@tanstack/vue-virtual": "^3.13.51",
     "@vueuse/core": "^15.0.0",
     "@wailsio/runtime": "3.1.0",
+    "lucide-vue-next": "^1.0.0",
     "pinia": "^4.1.0",
     "pinia-plugin-persistedstate": "^4.7.1",
-    "reka-ui": "^2.11.0",
     "vue": "~3.5.44",
     "vue-i18n": "^11.4.17",
     "vue-router": "^5.4.0",

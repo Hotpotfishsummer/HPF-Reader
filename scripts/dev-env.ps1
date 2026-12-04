@@ -1,20 +1,59 @@
 ﻿# HPF-Reader 开发环境（本机已探测的确切路径）
 # 用法:  . .\scripts\dev-env.ps1     (注意前面的点，表示在当前会话生效)
+#
+# 本机工具链安装在 E: 盘（尽量少占 C:）：
+#   E:\Tools\nodejs   Node.js（常用 corepack pnpm 拉包）
+#   E:\Tools\go       Go 工具链（GOTOOLCHAIN=auto）
+#   E:\Tools\gopath   GOPATH / 模块缓存 / GOBIN(wails3.exe)
+#   E:\Tools\gh       GitHub CLI
+#   E:\Tools\gocache  Go 构建缓存       E:\Tools\npm-cache   npm 缓存
+#   E:\Tools\corepack corepack 缓存     E:\Tools\pnpm-store  pnpm 存储
+#   E:\Tools\gh-config gh 配置          E:\Tools\gradle-home Gradle 用户目录
+#   E:\Tools\jdk21    JDK 21 (JAVA_HOME)  E:\Tools\Android\Sdk  Android SDK
 
-$env:HPF_GO      = 'C:\Users\HOTPOTFISH\go-portable\go\bin'
-$env:HPF_GOBIN   = Join-Path $env:USERPROFILE 'go\bin'
+# --- 本机工具链路径（都在 E:） ---
+$env:HPF_GO      = 'E:\Tools\go\bin'
+$env:HPF_GOBIN   = 'E:\Tools\gopath\bin'
 $env:HPF_WAILS3  = Join-Path $env:HPF_GOBIN 'wails3.exe'
-$env:HPF_JDK     = 'C:\Program Files\Microsoft\jdk-21.0.4.7-hotspot'
-$env:HPF_ANDROID = Join-Path $env:LOCALAPPDATA 'Android\Sdk'
+$env:HPF_NODE    = 'E:\Tools\nodejs'
+$env:HPF_GH      = 'E:\Tools\gh\bin'
+$env:HPF_JDK     = 'E:\Tools\jdk21'
+$env:HPF_ANDROID = 'E:\Tools\Android\Sdk'
+$env:HPF_NDK     = Join-Path $env:HPF_ANDROID 'ndk\26.3.11579264'
+$env:HPF_GRADLE  = 'E:\Tools\gradle-home'
 
-$env:PATH = ($env:HPF_GO + ';' + $env:HPF_GOBIN + ';' + $env:PATH)
+# Go 相关（构建缓存与模块缓存都在 E:）
+$env:GOROOT      = 'E:\Tools\go'
+$env:GOPATH      = 'E:\Tools\gopath'
+$env:GOBIN       = $env:HPF_GOBIN
+$env:GOCACHE     = 'E:\Tools\gocache'
 $env:GOTOOLCHAIN = 'auto'
-$env:JAVA_HOME = $env:HPF_JDK
-$env:ANDROID_HOME = $env:HPF_ANDROID
-$env:ANDROID_SDK_ROOT = $env:HPF_ANDROID
+$env:GOPROXY     = 'https://goproxy.cn,direct'
 
-# 下面的路径是本机探测到的；在别的机器 / CI runner 上不存在时不能让脚本中断
-# （build-all.ps1 会 dot-source 本文件，release 流水线在 runner 上复用它，工具走 PATH）。
+# Node / npm / corepack / pnpm（缓存都在 E:）
+$env:npm_config_cache  = 'E:\Tools\npm-cache'
+$env:COREPACK_HOME     = 'E:\Tools\corepack'
+$env:PNPM_HOME         = 'E:\Tools\pnpm-store'
+
+# GitHub CLI 配置（避免写进 C:\Users\...\AppData）
+$env:GH_CONFIG_DIR     = 'E:\Tools\gh-config'
+
+# JDK / Android / Gradle（都在 E:）
+$env:JAVA_HOME      = $env:HPF_JDK
+$env:ANDROID_HOME   = $env:HPF_ANDROID
+$env:ANDROID_SDK_ROOT = $env:HPF_ANDROID
+$env:ANDROID_NDK_HOME = $env:HPF_NDK
+$env:GRADLE_USER_HOME = $env:HPF_GRADLE
+
+# Git Bash 的 usr/bin 放到 PATH 前部：wails3 的 android 任务是 go-task 的 bash 脚本，
+# 需要 uname / ls / sed / sort 等 MSYS 命令（uname -s 返回 MSYS_NT-10.0 → HOST_TAG=windows-x86_64）。
+$env:PATH = ('C:\Program Files\Git\usr\bin;C:\Program Files\Git\bin;' +
+    $env:HPF_GO + ';' + $env:HPF_GOBIN + ';' + $env:HPF_NODE + ';' + $env:HPF_GH + ';' +
+    (Join-Path $env:HPF_JDK 'bin') + ';' +
+    (Join-Path $env:HPF_ANDROID 'platform-tools') + ';' +
+    (Join-Path $env:HPF_ANDROID 'cmdline-tools\latest\bin') + ';' +
+    $env:PATH)
+
 function Write-EnvTool {
     param([string]$Label, [string]$Exe, [string]$VersionArg)
     if ($Exe -and (Test-Path -LiteralPath $Exe)) {
@@ -31,10 +70,16 @@ Write-Host 'HPF-Reader env ready' -ForegroundColor Green
 Write-EnvTool 'go' (Join-Path $env:HPF_GO 'go.exe') 'version'
 Write-EnvTool 'wails3' $env:HPF_WAILS3 'version'
 Write-Host '  pnpm    : use  corepack pnpm <args>'
+Write-EnvTool 'node' (Join-Path $env:HPF_NODE 'node.exe') '--version'
+Write-EnvTool 'gh' (Join-Path $env:HPF_GH 'gh.exe') '--version'
 Write-EnvTool 'java' (Join-Path $env:HPF_JDK 'bin\java.exe') '--version'
+Write-EnvTool 'adb' (Join-Path $env:HPF_ANDROID 'platform-tools\adb.exe') '--version'
+Write-EnvTool 'ndk' (Join-Path $env:HPF_NDK 'toolchains\llvm\prebuilt\windows-x86_64\bin\clang.exe') '--version'
 Write-Host ('  android : ' + $env:ANDROID_HOME)
+Write-Host ('  gradle  : ' + $env:GRADLE_USER_HOME)
 
 # 常用:
 #   服务端:   cd apps\server; go run ./cmd/api
 #   客户端:   cd apps\client; & $env:HPF_WAILS3 dev
+#   Android调试APK: cd apps\client; & $env:HPF_WAILS3 task android:build; & $env:HPF_WAILS3 task android:assemble:apk
 #   容器:     docker compose -f deploy\docker-compose.yml up -d

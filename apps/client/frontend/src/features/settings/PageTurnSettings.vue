@@ -8,6 +8,7 @@ import {
   normalizeKey,
   type PageTurnDirection,
 } from '@/reader/pageTurnInput'
+import { X } from 'lucide-vue-next'
 
 /**
  * 设置页的「翻页」区块：键盘翻页 + 鼠标翻页。
@@ -127,7 +128,7 @@ onBeforeUnmount(stopRecording)
             v-model="settings.keyboardPageTurn"
             data-testid="keyboard-pageturn-toggle"
             type="checkbox"
-            class="h-4 w-4 shrink-0 rounded border-gray-300 accent-[var(--color-accent)] cursor-pointer"
+            class="h-4 w-4 shrink-0 rounded border-[var(--color-border-subtle)] accent-[var(--color-accent)] cursor-pointer"
           />
         </label>
 
@@ -153,10 +154,10 @@ onBeforeUnmount(stopRecording)
                   type="button"
                   :data-testid="`${side.testid}-remove-${token}`"
                   :aria-label="`${t('settings.resetKeys')} ${displayKey(token)}`"
-                  class="text-[var(--color-text-secondary)] hover:text-rose-500"
+                  class="text-[var(--color-text-secondary)] hover:text-danger-fg"
                   @click="removeToken(side.id, token)"
                 >
-                  ✕
+                  <X aria-hidden="true" class="h-3 w-3" />
                 </button>
               </span>
               <button
@@ -181,7 +182,7 @@ onBeforeUnmount(stopRecording)
           </div>
         </div>
 
-        <p v-if="conflict" data-testid="key-conflict" class="text-[11px] text-rose-600">
+        <p v-if="conflict" data-testid="key-conflict" class="text-[11px] text-danger-fg">
           {{ t('settings.keyConflict', {
             direction: conflict.direction === 'next' ? t('settings.nextDirection') : t('settings.prevDirection'),
           }) }}

@@ -75,7 +75,7 @@ const tokensPercent = computed(() => (usage.value ? usedPercent(usage.value.toke
         <span
           v-if="exhausted"
           data-testid="quota-exhausted"
-          class="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-medium text-amber-900"
+          class="rounded bg-warning/15 px-1.5 py-0.5 text-[10px] font-medium text-warning-fg"
         >
           {{ t('ai.quotaExhausted') }}
         </span>
@@ -93,7 +93,7 @@ const tokensPercent = computed(() => (usage.value ? usedPercent(usage.value.toke
         <div class="h-1 w-full overflow-hidden rounded-full bg-[var(--color-surface-sunken)]">
           <div
             class="h-full rounded-full"
-            :class="callsPercent >= 100 ? 'bg-amber-500' : 'bg-[var(--color-accent)]'"
+            :class="callsPercent >= 100 ? 'bg-warning' : 'bg-[var(--color-accent)]'"
             :style="{ width: callsPercent + '%' }"
           />
         </div>
@@ -110,7 +110,7 @@ const tokensPercent = computed(() => (usage.value ? usedPercent(usage.value.toke
         <div class="h-1 w-full overflow-hidden rounded-full bg-[var(--color-surface-sunken)]">
           <div
             class="h-full rounded-full"
-            :class="tokensPercent >= 100 ? 'bg-amber-500' : 'bg-[var(--color-accent)]'"
+            :class="tokensPercent >= 100 ? 'bg-warning' : 'bg-[var(--color-accent)]'"
             :style="{ width: tokensPercent + '%' }"
           />
         </div>

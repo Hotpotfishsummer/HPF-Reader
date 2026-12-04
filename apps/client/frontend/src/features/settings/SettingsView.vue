@@ -10,6 +10,7 @@ import { useProxyStore } from '@/stores/proxy'
 import { useServerStore } from '@/stores/server'
 import { useAuthModal } from '@/features/auth/useAuthModal'
 import PageTurnSettings from './PageTurnSettings.vue'
+import { Check, Search } from 'lucide-vue-next'
 
 const { t } = useI18n()
 const platform = usePlatform()
@@ -116,6 +117,8 @@ async function handleDetectProxy() {
 const uiThemes: { value: UiTheme; label: string }[] = [
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
+  // ★ system：跟随操作系统深色偏好，切换时实时生效（见 stores/settings.ts）。
+  { value: 'system', label: 'System' },
 ]
 const readerThemes: { value: ReaderTheme; label: string }[] = [
   { value: 'light', label: 'Paper' },
@@ -344,7 +347,7 @@ async function handleOpenDataDir() {
               <button
                 v-else
                 type="button"
-                class="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-xs text-red-600 hover:bg-red-500/10 transition"
+                class="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-xs text-danger-fg hover:bg-danger/10 transition"
                 @click="auth.logout()"
               >
                 {{ t('auth.logout') }}
@@ -405,7 +408,7 @@ async function handleOpenDataDir() {
             v-if="server.lastProbe"
             data-testid="server-probe"
             class="text-xs"
-            :class="server.lastProbe.ok ? 'text-emerald-600' : 'text-red-600'"
+            :class="server.lastProbe.ok ? 'text-success-fg' : 'text-danger-fg'"
           >
             {{
               server.lastProbe.ok
@@ -413,7 +416,7 @@ async function handleOpenDataDir() {
                 : t('settings.serverProbeFail', { msg: server.lastProbe.message })
             }}
           </p>
-          <p v-if="serverSaved" class="text-xs text-emerald-600">{{ t('settings.serverSaved') }}</p>
+          <p v-if="serverSaved" class="text-xs text-success-fg">{{ t('settings.serverSaved') }}</p>
         </div>
       </div>
 
@@ -430,9 +433,9 @@ async function handleOpenDataDir() {
             <dt class="text-[var(--color-text-secondary)]">{{ t('settings.syncLastAt') }}</dt>
             <dd class="tabular-nums">{{ lastSyncLabel }}</dd>
           </dl>
-          <div v-if="syncErrorLabel" data-testid="sync-error" class="rounded-lg border border-rose-300/60 bg-rose-50/60 px-3 py-2 text-xs text-rose-700">
+          <div v-if="syncErrorLabel" data-testid="sync-error" class="rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger-fg">
             <div class="font-medium">{{ syncErrorLabel }}</div>
-            <div v-if="syncErrorDetail" class="mt-1 font-mono text-[11px] text-rose-500/90 break-all select-all">
+            <div v-if="syncErrorDetail" class="mt-1 font-mono text-[11px] text-danger-fg/90 break-all select-all">
               {{ syncErrorDetail }}
             </div>
           </div>
@@ -512,15 +515,15 @@ async function handleOpenDataDir() {
             </div>
             <ul class="space-y-1.5 text-xs text-[var(--color-text-secondary)]">
               <li class="flex items-start gap-2">
-                <span class="inline-block mt-1 h-1.5 w-1.5 rounded-full bg-slate-400 shrink-0"></span>
+                <span class="inline-block mt-1 h-1.5 w-1.5 rounded-full bg-[var(--color-text-tertiary)] shrink-0"></span>
                 <span>{{ t('settings.storageSettings') }}</span>
               </li>
               <li class="flex items-start gap-2">
-                <span class="inline-block mt-1 h-1.5 w-1.5 rounded-full bg-slate-400 shrink-0"></span>
+                <span class="inline-block mt-1 h-1.5 w-1.5 rounded-full bg-[var(--color-text-tertiary)] shrink-0"></span>
                 <span>{{ t('settings.storageSession') }}</span>
               </li>
               <li class="flex items-start gap-2">
-                <span class="inline-block mt-1 h-1.5 w-1.5 rounded-full bg-slate-400 shrink-0"></span>
+                <span class="inline-block mt-1 h-1.5 w-1.5 rounded-full bg-[var(--color-text-tertiary)] shrink-0"></span>
                 <span>{{ t('settings.storageNotes') }}</span>
               </li>
             </ul>
@@ -546,7 +549,7 @@ async function handleOpenDataDir() {
                 type="checkbox"
                 class="sr-only peer"
               />
-              <div class="w-11 h-6 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[var(--color-accent)]"></div>
+              <div class="w-11 h-6 bg-[var(--color-text-tertiary)]/25 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-[var(--color-border-subtle)] after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[var(--color-accent)]"></div>
             </label>
           </div>
 
@@ -593,7 +596,7 @@ async function handleOpenDataDir() {
           <div
             v-if="proxy.lastTestResult"
             class="rounded-lg p-2.5 text-xs font-medium"
-            :class="proxy.lastTestResult.success ? 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20' : 'bg-red-500/10 text-red-600 border border-red-500/20'"
+            :class="proxy.lastTestResult.success ? 'bg-success/10 text-success-fg border border-success/20' : 'bg-danger/10 text-danger-fg border border-danger/20'"
           >
             {{ proxy.lastTestResult.message }}
           </div>
@@ -606,7 +609,7 @@ async function handleOpenDataDir() {
                 :disabled="proxy.testing"
                 @click="handleTestProxy"
               >
-                {{ proxy.testing ? t('settings.proxyTesting') : '⚡ ' + t('settings.proxyTest') }}
+                {{ proxy.testing ? t('settings.proxyTesting') : t('settings.proxyTest') }}
               </button>
               <button
                 type="button"
@@ -614,13 +617,13 @@ async function handleOpenDataDir() {
                 title="自动读取系统/Clash当前运行的代理端口"
                 @click="handleDetectProxy"
               >
-                🔍 读取系统代理
+                <Search aria-hidden="true" class="mr-1 inline h-3 w-3" />读取系统代理
               </button>
             </div>
 
             <div class="flex items-center gap-2">
-              <span v-if="proxySaveSuccess" class="text-xs text-emerald-600 font-medium">
-                ✓ {{ t('settings.proxySaved') }}
+              <span v-if="proxySaveSuccess" class="text-xs text-success-fg font-medium">
+                <Check aria-hidden="true" class="mr-1 inline h-3 w-3 text-success-fg" />{{ t('settings.proxySaved') }}
               </span>
               <button
                 type="button"

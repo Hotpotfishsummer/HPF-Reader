@@ -77,7 +77,7 @@ function stateText(task: UploadTask): string {
 function stateTone(task: UploadTask): string {
   switch (task.state) {
     case 'failed':
-      return 'text-amber-700'
+      return 'text-warning-fg'
     case 'done':
     case 'skipped':
       return 'text-[var(--color-accent)]'
@@ -193,7 +193,7 @@ function retry(task: UploadTask): void {
 
         <!-- 失败原因就地可见 + 可重试 -->
         <div v-if="task.state === 'failed'" class="mt-1.5 flex flex-wrap items-center justify-between gap-2">
-          <p data-testid="cloud-sync-task-error" class="text-xs text-amber-700">
+          <p data-testid="cloud-sync-task-error" class="text-xs text-warning-fg">
             {{ errorText(task) }}
           </p>
           <button

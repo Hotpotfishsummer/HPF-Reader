@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { X } from 'lucide-vue-next'
 
 /**
  * 划词翻译气泡（task-23）。
@@ -154,7 +155,7 @@ const statusLabel = computed(() => {
         :aria-label="t('ai.close')"
         @click="emit('close')"
       >
-        ✕
+        <X aria-hidden="true" class="h-3.5 w-3.5" />
       </button>
     </div>
 
@@ -164,7 +165,7 @@ const statusLabel = computed(() => {
       <p
         v-if="status === 'quota'"
         data-testid="translate-quota"
-        class="rounded-md bg-amber-50 px-2 py-1.5 text-sm leading-relaxed text-amber-900"
+        class="rounded-md bg-warning/15 px-2 py-1.5 text-sm leading-relaxed text-warning-fg"
       >
         {{ quotaMessage }}
       </p>
@@ -173,7 +174,7 @@ const statusLabel = computed(() => {
       <p
         v-else-if="status === 'error'"
         data-testid="translate-error"
-        class="rounded-md bg-red-50 px-2 py-1.5 text-sm leading-relaxed text-red-700"
+        class="rounded-md bg-danger/10 px-2 py-1.5 text-sm leading-relaxed text-danger-fg"
       >
         {{ errorText || t('ai.errorTitle') }}
       </p>

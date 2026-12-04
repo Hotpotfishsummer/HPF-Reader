@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useSettingsStore, type ReaderTheme, type PageTurnAnimation } from '@/stores/settings'
+import { X } from 'lucide-vue-next'
 
 defineProps<{
   open: boolean
@@ -74,7 +75,7 @@ function changeFontSize(delta: number): void {
         class="rounded p-1 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]"
         @click="emit('close')"
       >
-        ✕
+        <X aria-hidden="true" class="h-3.5 w-3.5" />
       </button>
     </div>
 
@@ -197,7 +198,7 @@ function changeFontSize(delta: number): void {
       <input
         v-model="settings.textIndent"
         type="checkbox"
-        class="h-4 w-4 rounded border-gray-300 accent-[var(--color-accent)] cursor-pointer"
+        class="h-4 w-4 rounded border-[var(--color-border-subtle)] accent-[var(--color-accent)] cursor-pointer"
       />
     </div>
 
@@ -234,7 +235,7 @@ function changeFontSize(delta: number): void {
       <input
         v-model="settings.einkMode"
         type="checkbox"
-        class="h-4 w-4 rounded border-gray-300 accent-[var(--color-accent)] cursor-pointer"
+        class="h-4 w-4 rounded border-[var(--color-border-subtle)] accent-[var(--color-accent)] cursor-pointer"
       />
     </div>
   </div>

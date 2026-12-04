@@ -3,6 +3,7 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useBookTranslateJob } from '../composables/useBookTranslateJob'
 import QuotaBadge from './QuotaBadge.vue'
+import { X } from 'lucide-vue-next'
 
 /**
  * 整书翻译面板（task-23 第二项）。
@@ -21,6 +22,8 @@ const props = defineProps<{
   bookId: string
   /** 当前书籍标题（面板标题用）。 */
   bookTitle: string
+  /** 当前书籍格式（服务端整书翻译只支持 EPUB，非 EPUB 在这里降级提示）。 */
+  format?: string
 }>()
 
 const emit = defineEmits<{
@@ -39,8 +42,15 @@ const LANG_OPTIONS = computed(() => [
 ])
 
 const canStart = computed(() => {
+  if (isEpubOnly.value) return false
   const s = job.phase.value
   return s === 'idle' || s === 'succeeded' || s === 'failed' || s === 'canceled'
+})
+
+/** 服务端整书翻译只解析 EPUB（booktext），其它格式（含 TXT/PDF/MOBI）直接降级提示。 */
+const isEpubOnly = computed(() => {
+  const f = (props.format ?? '').toLowerCase()
+  return f !== '' && f !== 'epub'
 })
 
 const statusLabel = computed(() => {
@@ -68,11 +78,11 @@ const statusLabel = computed(() => {
 const barClass = computed(() => {
   switch (job.phase.value) {
     case 'paused':
-      return 'bg-amber-500'
+      return 'bg-warning'
     case 'failed':
-      return 'bg-red-500'
+      return 'bg-danger'
     case 'succeeded':
-      return 'bg-green-500'
+      return 'bg-success'
     default:
       return 'bg-[var(--color-accent)]'
   }
@@ -97,13 +107,22 @@ function start(): void {
         class="rounded px-1.5 py-0.5 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]"
         @click="emit('close')"
       >
-        ✕
+        <X aria-hidden="true" class="h-3.5 w-3.5" />
       </button>
     </div>
 
     <div class="space-y-3 px-3 py-3">
       <!-- ★ 配额：让用户在开始整书翻译前就知道还剩多少（整书翻译很贵） -->
       <QuotaBadge :refresh-ms="120000" />
+
+      <!-- ★ 非 EPUB：服务端 booktext 只解析 EPUB，明确降级提示，不让用户白点提交。 -->
+      <p
+        v-if="isEpubOnly"
+        data-testid="book-translate-format-hint"
+        class="rounded-md bg-warning/15 px-2 py-1.5 text-[11px] leading-relaxed text-warning-fg"
+      >
+        {{ t('ai.epubOnly', { format: (props.format || '').toUpperCase() }) }}
+      </p>
 
       <!-- 语言选择 -->
       <label class="flex items-center gap-2 text-xs">
@@ -146,9 +165,9 @@ function start(): void {
             :data-phase="job.phase.value"
             class="font-medium"
             :class="{
-              'text-amber-700': job.phase.value === 'paused',
-              'text-red-700': job.phase.value === 'failed',
-              'text-green-700': job.phase.value === 'succeeded',
+              'text-warning-fg': job.phase.value === 'paused',
+              'text-danger-fg': job.phase.value === 'failed',
+              'text-success-fg': job.phase.value === 'succeeded',
               'text-[var(--color-text-primary)]': job.phase.value === 'running' || job.phase.value === 'queued' || job.phase.value === 'submitting',
             }"
           >
@@ -177,7 +196,7 @@ function start(): void {
         <p
           v-if="job.isPaused.value"
           data-testid="book-translate-paused"
-          class="rounded-md bg-amber-50 px-2 py-1.5 text-[11px] leading-relaxed text-amber-900"
+          class="rounded-md bg-warning/15 px-2 py-1.5 text-[11px] leading-relaxed text-warning-fg"
         >
           {{ job.quotaMessage.value || t('ai.pausedHint') }}
           <br >
@@ -188,7 +207,7 @@ function start(): void {
         <p
           v-else-if="job.isFailed.value"
           data-testid="book-translate-failed"
-          class="rounded-md bg-red-50 px-2 py-1.5 text-[11px] leading-relaxed text-red-700"
+          class="rounded-md bg-danger/10 px-2 py-1.5 text-[11px] leading-relaxed text-danger-fg"
         >
           {{ job.errorText.value || t('ai.failedHint') }}
         </p>
@@ -213,7 +232,7 @@ function start(): void {
           <span class="font-medium">{{ t('ai.consistencyTitle') }}</span>
           <p
             class="mt-0.5"
-            :class="job.result.value.consistency.violatingChunks > 0 ? 'text-amber-800' : 'text-green-700'"
+            :class="job.result.value.consistency.violatingChunks > 0 ? 'text-warning-fg' : 'text-success-fg'"
           >
             {{
               job.result.value.consistency.violatingChunks > 0

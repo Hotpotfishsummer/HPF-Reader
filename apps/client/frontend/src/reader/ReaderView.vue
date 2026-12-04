@@ -26,6 +26,7 @@ import { usePlatform } from '@/platform'
 import { cancelPageTurnCue, pageTurnCue } from '@/app/motion'
 import { SAMPLE_BOOK_ID, getRememberedBook, isLocalOnlyBook, rememberBook } from './bookSession'
 import { useFoliateEngine, type RelocateDetail } from './useFoliateEngine'
+import { prepareBookFile } from './format'
 import { COLUMN_GAP_PERCENT, MAX_INLINE_SIZE, maxMarginFor, useReaderLayout } from './useReaderLayout'
 import { useReaderReflow, type ReflowGeometry } from './useReaderReflow'
 import { bridgeSectionDocument, createWheelTurnHandler, type TapInfo } from './bridge'
@@ -41,12 +42,25 @@ import {
 import { createProgressSync } from './progressSync'
 import { getSyncEngine, getSyncRuntime } from '@/features/sync/runtime'
 import ReaderToolbar from './components/ReaderToolbar.vue'
+import { Cloud } from 'lucide-vue-next'
 
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
 const platform = usePlatform()
 const settings = useSettingsStore()
+
+/** 把引擎抛出的错误映射成用户可读文案：DRM / 不支持的格式走专用提示，其余保留原始信息。 */
+function readerErrorMessage(error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error)
+  const low = message.toLowerCase()
+  if (/(encrypted|encryption|drm)/.test(low)) return t('reader.encrypted')
+  if (/(file type not supported|not supported)/.test(low)) return t('reader.unsupported')
+  return message
+}
+
+/** 当前书的格式（用于"仅 EPUB"才开放的功能降级提示，如整书翻译）。 */
+const bookFormat = ref<string>('epub')
 
 /**
  * ★ 阅读面的实测尺寸（不是窗口尺寸）。
@@ -570,7 +584,7 @@ const engine = useFoliateEngine(() => hostRef.value, {
   },
   onError(error) {
     loading.value = false
-    failed.value = error instanceof Error ? error.message : String(error)
+    failed.value = readerErrorMessage(error)
   },
   onRelocate(location: RelocateDetail) {
     progress.value = Math.round(location.fraction * 100)
@@ -1091,6 +1105,7 @@ function resetBookScopedState(): void {
   lastSaved = ''
   progressSyncReady = false
   progressSync.reset()
+  bookFormat.value = 'epub'
 }
 
 /**
@@ -1160,15 +1175,19 @@ async function loadBook(): Promise<void> {
     }
     contentHash = payload.book.contentHash || null
     contentHashKnown = isHexHash(contentHash)
+    bookFormat.value = (payload.book.format || 'epub').toLowerCase()
 
     // ★ 先解析进度，再打开 —— 顺序不能反：foliate 的 init() 只在 open 时接受 lastLocation。
     const saved = await resolveOpenProgress(bookId.value, contentHash)
 
-    // 用 ArrayBuffer 构造 Blob：Uint8Array<ArrayBufferLike> 不满足 BlobPart 的类型要求
-    // （它可能是 SharedArrayBuffer 视图），复制成确定的 ArrayBuffer 最稳妥。
-    const bytes = new Uint8Array(payload.bytes)
-    const file = new File([bytes.buffer as ArrayBuffer], `${payload.book.id}.${payload.book.format || 'epub'}`, {
-      type: 'application/epub+zip',
+    // 统一"把字节整理成引擎可吃的 File"（TXT 在此就地转 EPUB，覆盖书库导入/云端下载路径；
+    // 其余格式由 prepareBookFile 补上正确 MIME 与扩展名后交给 foliate-js 按魔数分发）。
+    const file = prepareBookFile({
+      title: payload.book.title || payload.book.id,
+      format: payload.book.format || 'epub',
+      bytes: new Uint8Array(payload.bytes),
+      // 非 TXT 用「id.format」作文件名：id 保证唯一且不含用户文件的特殊字符。
+      fallbackName: `${payload.book.id}.${payload.book.format || 'epub'}`,
     })
     if (saved) resumedFrom.value = saved
     await openBytes(file, saved)
@@ -1637,7 +1656,7 @@ const selectionBarStyle = computed<Record<string, string>>(() => {
       <p
         v-if="failed"
         data-testid="reader-error"
-        class="absolute left-1/2 top-20 z-30 -translate-x-1/2 rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700"
+        class="absolute left-1/2 top-20 z-30 -translate-x-1/2 rounded-lg border border-danger/30 bg-danger/10 px-4 py-3 text-sm text-danger-fg"
       >
         {{ t('reader.failed') }}：{{ failed }}
       </p>
@@ -1656,7 +1675,12 @@ const selectionBarStyle = computed<Record<string, string>>(() => {
         data-testid="reader-resumed"
         class="pointer-events-none absolute bottom-3 left-3 z-20 rounded-full bg-[var(--color-surface-raised)]/90 px-3 py-1 text-xs text-[var(--color-text-secondary)] shadow"
       >
-        <span v-if="remoteResume" data-testid="reader-resumed-cloud" class="mr-1" aria-hidden="true">☁</span>
+        <Cloud
+          v-if="remoteResume"
+          data-testid="reader-resumed-cloud"
+          class="mr-1 h-3 w-3"
+          aria-hidden="true"
+        />
         {{ t('reader.resumed', { n: progress }) }}
       </p>
     </Transition>
@@ -1676,6 +1700,7 @@ const selectionBarStyle = computed<Record<string, string>>(() => {
     <BilingualView
       v-if="bilingualOpen"
       :book-id="bookId"
+      :format="bookFormat"
       :current-chapter-index="currentChapterIndex"
       @jump-to-chapter="(idx) => jumpTo(idx)"
       @close="bilingualOpen = false"
@@ -1739,6 +1764,7 @@ const selectionBarStyle = computed<Record<string, string>>(() => {
         v-if="aiPanelOpen"
         :book-id="bookId"
         :book-title="chapterLabel || t('reader.title')"
+        :format="bookFormat"
         @close="aiPanelOpen = false"
       />
     </Transition>

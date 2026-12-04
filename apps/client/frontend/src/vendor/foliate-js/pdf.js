@@ -1,4 +1,11 @@
-const pdfjsPath = path => new URL(`vendor/pdfjs/${path}`, import.meta.url).toString()
+// ★ HPF-Reader 集成补丁（见同目录 VENDOR.md「对上游的改动」）。
+//   上游写法 `new URL(`vendor/pdfjs/${path}`, import.meta.url)` 会被 Rolldown 重写成
+//   运行时 `import.meta.glob(...)`（在产物里是未替换的原样调用），且不会把 pdfjs 的
+//   运行时资产（worker / cmaps / standard_fonts / CSS）作为资源 emit —— 生产构建里
+//   PDF 一打开就抛 "import.meta.glob is not a function"。
+//   因此改为从 `public/pdfjs/` 镜像（构建时由 Vite 原样拷进 dist 根）按根路径加载：
+//   dev 与打包 exe 都命中同一份资产。
+const pdfjsPath = path => `/pdfjs/${path}`
 
 import './vendor/pdfjs/pdf.mjs'
 const pdfjsLib = globalThis.pdfjsLib

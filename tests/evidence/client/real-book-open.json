@@ -15,10 +15,10 @@
     "bodyColor": "rgb(35, 32, 28)"
   },
   "jumped": {
-    "cfi": "epubcfi(/6/10!/4/2[pgepubid00004],/2,/10/1:1046)",
+    "cfi": "epubcfi(/6/10!/4/2[pgepubid00004],/2,/10/1:1284)",
     "index": -1,
-    "fraction": 0.03398783424741525,
-    "pages": 7,
+    "fraction": 0.03485486008541732,
+    "pages": 6,
     "textLength": 7375,
     "textStart": "\n\nLetter 2\n\n\nTo Mrs. Saville, England.\n\n\n\nArchangel, 28th Ma",
     "columnWidthPx": 404,
@@ -26,10 +26,10 @@
     "bodyColor": "rgb(35, 32, 28)"
   },
   "turned": {
-    "cfi": "epubcfi(/6/10!/4/2[pgepubid00004],/10/1:1046,/14/1:268)",
+    "cfi": "epubcfi(/6/10!/4/2[pgepubid00004],/10/1:1284,/14/1:689)",
     "index": -1,
-    "fraction": 0.037455937599423526,
-    "pages": 7,
+    "fraction": 0.03918998927542767,
+    "pages": 6,
     "textLength": 7375,
     "textStart": "\n\nLetter 2\n\n\nTo Mrs. Saville, England.\n\n\n\nArchangel, 28th Ma",
     "columnWidthPx": 404,

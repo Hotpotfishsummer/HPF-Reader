@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { type GlossaryTerm, type GlossarySource } from '../../../api'
 import { useGlossary } from '../glossaryStore'
+import { Pencil, X } from 'lucide-vue-next'
 
 /**
  * 术语表管理（task-24）。
@@ -56,11 +57,11 @@ function sourceLabel(source: GlossarySource): string {
 function sourceClass(source: GlossarySource): string {
   switch (source) {
     case 'user_confirmed':
-      return 'bg-green-100 text-green-800'
+      return 'bg-success/10 text-success-fg'
     case 'llm_extracted':
-      return 'bg-blue-100 text-blue-800'
+      return 'bg-info/10 text-info-fg'
     default:
-      return 'bg-gray-100 text-gray-700'
+      return 'bg-[var(--color-surface-sunken)] text-[var(--color-text-secondary)]'
   }
 }
 
@@ -125,7 +126,7 @@ async function doMerge(): Promise<void> {
         class="ml-auto rounded px-1.5 py-0.5 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]"
         @click="emit('close')"
       >
-        ✕
+        <X aria-hidden="true" class="h-3 w-3" />
       </button>
     </div>
 
@@ -133,7 +134,7 @@ async function doMerge(): Promise<void> {
     <p
       v-if="glossary.stale.value"
       data-testid="glossary-stale"
-      class="border-b border-amber-200 bg-amber-50 px-3 py-1.5 text-[10px] text-amber-900"
+      class="border-b border-warning/40 bg-warning/15 px-3 py-1.5 text-[10px] text-warning-fg"
     >
       {{ t('ai.glossaryStale') }}
     </p>
@@ -141,7 +142,7 @@ async function doMerge(): Promise<void> {
     <p
       v-if="glossary.error.value"
       data-testid="glossary-error"
-      class="border-b border-red-200 bg-red-50 px-3 py-1.5 text-[10px] text-red-900"
+      class="border-b border-danger/20 bg-danger/10 px-3 py-1.5 text-[10px] text-danger-fg"
     >
       {{ glossary.error.value }}
     </p>
@@ -202,9 +203,9 @@ async function doMerge(): Promise<void> {
                     type="button"
                     data-testid="glossary-split"
                     :title="t('ai.glossarySplitHint')"
-                    class="text-[var(--color-text-tertiary)] hover:text-red-600"
+                    class="text-[var(--color-text-tertiary)] hover:text-danger-fg"
                     @click="glossary.split(term.key, alias)"
-                  >×</button>
+                  ><X aria-hidden="true" class="h-2.5 w-2.5" /></button>
                 </span>
               </p>
             </div>
@@ -233,7 +234,7 @@ async function doMerge(): Promise<void> {
                 class="rounded border border-[var(--color-border-subtle)] px-2 py-0.5 text-[10px]"
                 @click="editingKey = null"
               >
-                ✕
+                <X aria-hidden="true" class="h-3 w-3" />
               </button>
             </template>
             <template v-else>
@@ -264,12 +265,12 @@ async function doMerge(): Promise<void> {
                 class="rounded border border-[var(--color-border-subtle)] px-2 py-0.5 text-[10px]"
                 @click="beginEdit(term)"
               >
-                ✎
+                <Pencil aria-hidden="true" class="h-3 w-3" />
               </button>
               <button
                 type="button"
                 data-testid="glossary-delete"
-                class="rounded border border-[var(--color-border-subtle)] px-2 py-0.5 text-[10px] text-red-600"
+                class="rounded border border-[var(--color-border-subtle)] px-2 py-0.5 text-[10px] text-danger-fg"
                 @click="glossary.remove(term.key)"
               >
                 {{ t('ai.glossaryDelete') }}
@@ -304,7 +305,7 @@ async function doMerge(): Promise<void> {
           class="shrink-0 rounded border border-[var(--color-border-subtle)] px-2 py-1 text-xs"
           @click="mergeMode = false; selectedKeys = []"
         >
-          ✕
+          <X aria-hidden="true" class="h-3 w-3" />
         </button>
       </div>
     </div>

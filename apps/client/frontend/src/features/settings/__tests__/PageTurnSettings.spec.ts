@@ -53,7 +53,10 @@ describe('PageTurnSettings（翻页设置）', () => {
     const chips = wrapper.findAll('[data-testid="next-keys-chip"]')
     expect(chips).toHaveLength(2)
     // 归一化空白：模板里的换行/缩进会变成多余空格，断言不该被排版细节绊住。
-    expect(chips.map((c) => c.text().replace(/\s+/g, ' ').trim())).toEqual(['→ ✕', '↓ ✕'])
+    // ★ 移除口已图标化（lucide X，SVG 无文本），可访问名走 aria-label，不再作为可见字符断言。
+    expect(chips.map((c) => c.text().replace(/\s+/g, ' ').trim())).toEqual(['→', '↓'])
+    expect(wrapper.find('[data-testid="next-keys-remove-ArrowRight"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="next-keys-remove-ArrowDown"]').exists()).toBe(true)
   })
 
   it('点击「添加按键」进入录制，按下新键后写入 store', async () => {

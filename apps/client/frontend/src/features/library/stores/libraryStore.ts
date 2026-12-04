@@ -5,6 +5,7 @@ import { getApi } from '@/api'
 import { ApiError } from '@/api/client'
 import type { BookCreate, BookDto } from '@/api/contract'
 import { getRememberedBook, sha256Hex } from '@/reader/bookSession'
+import { detectBookFormat } from '@/reader/format'
 import { useAuthStore } from '@/stores/auth'
 
 /**
@@ -99,6 +100,19 @@ const KNOWN_FORMATS: readonly string[] = ['epub', 'pdf', 'txt', 'mobi', 'azw3', 
 function toBookFormat(raw: string | null | undefined): BookFormat {
   const value = (raw ?? '').trim().toLowerCase()
   return (KNOWN_FORMATS.includes(value) ? value : 'epub') as BookFormat
+}
+
+/**
+ * 云端下载落盘用的扩展名：声明格式可识别时按声明，否则按字节魔数嗅探。
+ *
+ * 服务端 BookCreate 的 format 是 7 格式枚举，正常情况下一定有值；这个退化分支
+ * 只为防御"声明为空/异常"的旧数据——绝不能把一份 MOBI 字节当成 .epub 落盘
+ * （否则 ImportBookBytes 会以 epub 校验 ZIP 魔数直接拒绝，书卡死在下载）。
+ */
+function resolveCloudExt(declared: string | null | undefined, bytes: Uint8Array): string {
+  const value = (declared ?? '').trim().toLowerCase()
+  if (KNOWN_FORMATS.includes(value)) return value
+  return detectBookFormat(bytes)
 }
 
 /** 服务端 Book -> 书库视图模型（contentHash 归一化为裸 hex）。 */
@@ -463,7 +477,7 @@ export const useLibraryStore = defineStore('library', () => {
         }
         return null
       }
-      const ext = toBookFormat(entry.format)
+      const ext = resolveCloudExt(entry.format, bytes)
       const record = await platform.library.importBookBytes({
         name: (entry.title || 'cloud-book') + '.' + ext,
         title: entry.title || undefined,

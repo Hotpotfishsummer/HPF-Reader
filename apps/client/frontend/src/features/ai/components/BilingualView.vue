@@ -3,10 +3,13 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useApi } from '@/api'
 import type { TranslationChunk } from '@/api/contract'
+import { X } from 'lucide-vue-next'
 
 const props = defineProps<{
   bookId: string
   currentChapterIndex: number
+  /** 当前书籍格式（整书翻译/双语对照只在 EPUB 上可用，非 EPUB 显示降级提示）。 */
+  format?: string
   jobId?: string | null
 }>()
 
@@ -24,6 +27,12 @@ const chunks = ref<TranslationChunk[]>([])
 const activeJobId = ref<string | null>(props.jobId ?? null)
 const viewMode = ref<'bilingual' | 'targetOnly'>('bilingual')
 const filterCurrentChapter = ref(false)
+
+/** 双语对照依赖服务端按 EPUB 正文分块翻译，非 EPUB 明确降级提示。 */
+const isEpubOnly = computed(() => {
+  const f = (props.format ?? '').toLowerCase()
+  return f !== '' && f !== 'epub'
+})
 
 async function loadChunks(): Promise<void> {
   if (!api) return
@@ -129,10 +138,19 @@ async function copyText(text: string): Promise<void> {
           class="rounded p-1 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]"
           @click="emit('close')"
         >
-          ✕
+          <X aria-hidden="true" class="h-3.5 w-3.5" />
         </button>
       </div>
     </div>
+
+    <!-- ★ 非 EPUB：双语对照需要服务端按 EPUB 正文分块翻译，明确降级提示。 -->
+    <p
+      v-if="isEpubOnly"
+      data-testid="bilingual-format-hint"
+      class="border-b border-[var(--color-border-subtle)] bg-warning/15 px-4 py-2 text-[11px] leading-relaxed text-warning-fg"
+    >
+      {{ t('ai.epubOnly', { format: (props.format || '').toUpperCase() }) }}
+    </p>
 
     <!-- 筛选与模式控制 -->
     <div class="flex items-center justify-between border-b border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-4 py-2 text-xs">
@@ -159,7 +177,7 @@ async function copyText(text: string): Promise<void> {
         <input
           v-model="filterCurrentChapter"
           type="checkbox"
-          class="h-3.5 w-3.5 rounded border-gray-300 accent-[var(--color-accent)]"
+          class="h-3.5 w-3.5 rounded border-[var(--color-border-subtle)] accent-[var(--color-accent)]"
         />
         <span>仅看当前章</span>
       </label>
@@ -171,7 +189,7 @@ async function copyText(text: string): Promise<void> {
         正在读取译文分块…
       </div>
 
-      <div v-else-if="error" class="rounded-lg bg-red-50 p-3 text-xs text-red-700">
+      <div v-else-if="error" class="rounded-lg bg-danger/10 p-3 text-xs text-danger-fg">
         {{ error }}
       </div>
 

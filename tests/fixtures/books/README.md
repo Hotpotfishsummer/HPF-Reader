@@ -19,6 +19,17 @@
 
 两本都可随时重生成；生成器在 [`tests/tools/`](../../tools/)（零依赖，`node:zlib` 手写 ZIP）。
 
+**多格式回归夹具**（供 `tests/e2e/formats.spec.ts` 使用，同样可随时重生成）：
+
+| 文件 | 大小 | 形态 | sha256（前 16 位） | 生成方式 |
+|---|---|---|---|---|
+| `sample-text.pdf` | 0.9 KB | 2 页、Helvetica 文本层、无字体嵌入 | `4f134511181ad3b9` | `node tests/tools/make-sample-pdf.mjs` |
+| `novel-utf8.txt` | 0.6 KB | 3 章中文纯文本（UTF-8） | `88d87fe73d6eab18` | 常规文本文件（无脚本） |
+
+> 说明：PDF 夹具刻意**不带字体嵌入 / 不需要 cmaps**（标准 14 字体 + ASCII），
+> 这样 PDF 回归不会把 pdfjs 的字体资产是否缺失卷进夹具本身；字体资产归
+> `apps/client/frontend/public/pdfjs/` 的镜像负责。
+
 ## 许可
 
 三本均为**公有领域**作品（作者逝世逾 70 年）。Project Gutenberg 对其电子文本的许可条款允许在美国境内自由复制与分发，并要求在再分发时保留 Gutenberg 头信息——**本目录只做本地测试用，不随产品分发**。

@@ -5,10 +5,10 @@ import { useI18n } from 'vue-i18n'
 import { usePlatform, type BookRecord } from '@/platform'
 import { useViewport } from '@/app/useViewport'
 import { contentId, rememberLocalFile } from '@/reader/bookSession'
-import { txtToEpub } from '@/reader/txtParser'
 import { progressSnapshot } from '@/reader/progressStore'
 import BookCard from './components/BookCard.vue'
 import CloudSyncPanel from './components/CloudSyncPanel.vue'
+import { CloudUpload } from 'lucide-vue-next'
 import { hasCloudFile, normalizeContentHash, useLibraryStore } from './stores/libraryStore'
 import { useAuthStore } from '@/stores/auth'
 import { openAuthModal } from '@/features/auth/useAuthModal'
@@ -185,15 +185,13 @@ function pickLocalFile(): void {
 async function openFile(file: File): Promise<void> {
   localError.value = null
   try {
-    let finalFile = file
-    let bytes = new Uint8Array(await file.arrayBuffer())
+    const bytes = new Uint8Array(await file.arrayBuffer())
     if (bytes.byteLength === 0) throw new Error('文件是空的')
-    if (file.name.toLowerCase().endsWith('.txt')) {
-      finalFile = txtToEpub(file.name, bytes)
-      bytes = new Uint8Array(await finalFile.arrayBuffer())
-    }
+    // ★ TXT 不再在这里转 EPUB：读取时统一由 reader/format.ts 处理。
+    //   这里保留原始字节，id = sha256(原始文件) 与"导入到书库"的 Go 侧 id 完全一致，
+    //   这样"直接打开"与"导入书库"读到的是同一本 TXT，进度/续读命中同一条记录。
     const id = await contentId(bytes)
-    const payload = rememberLocalFile({ id, name: finalFile.name, bytes, sizeBytes: bytes.byteLength })
+    const payload = rememberLocalFile({ id, name: file.name, bytes, sizeBytes: bytes.byteLength })
     library.registerSessionBook(payload.book)
     await router.push(`/reader/${id}`)
   } catch (error) {
@@ -278,7 +276,7 @@ const notice = computed(() => library.error ?? localError.value)
             aria-hidden="true"
             class="inline-block h-3 w-3 animate-spin rounded-full border-2 border-current border-t-transparent"
           />
-          <span v-else aria-hidden="true">☁️</span>
+          <CloudUpload v-else aria-hidden="true" class="h-3.5 w-3.5" />
           <span v-if="bulkProgress" data-testid="cloud-upload-progress">
             {{ t('library.cloudUploadingProgress', { index: bulkProgress.index, total: bulkProgress.total, percent: bulkProgress.percent }) }}
           </span>
@@ -333,7 +331,7 @@ const notice = computed(() => library.error ?? localError.value)
     <p
       v-if="notice"
       data-testid="library-notice"
-      class="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+      class="mb-4 rounded-lg border border-warning/70 bg-warning/15 px-4 py-3 text-sm text-warning-fg"
     >
       {{ notice }}
     </p>
@@ -439,7 +437,7 @@ const notice = computed(() => library.error ?? localError.value)
         <p
           v-if="cloudErrorText"
           data-testid="cloud-error"
-          class="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-800"
+          class="mb-3 rounded-lg border border-warning/70 bg-warning/15 px-4 py-3 text-sm text-warning-fg"
         >
           {{ cloudErrorText }}
         </p>
@@ -505,7 +503,7 @@ const notice = computed(() => library.error ?? localError.value)
               <template v-else-if="!hasCloudFile(cloudBook)">
                 <span
                   data-testid="cloud-status-nofile"
-                  class="text-xs text-amber-600"
+                  class="text-xs text-warning-fg"
                 >
                   {{ t('library.cloudNoFile') }}
                 </span>

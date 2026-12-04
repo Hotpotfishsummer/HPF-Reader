@@ -117,16 +117,45 @@ function buildZip(entries: ZipEntry[]): Uint8Array {
 }
 
 export function decodeTxt(bytes: Uint8Array): string {
-  try {
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
-    return text
-  } catch {
-    try {
-      return new TextDecoder('gb18030').decode(bytes)
-    } catch {
-      return new TextDecoder('utf-8').decode(bytes)
-    }
+  // 1) 有 BOM 就按 BOM 明确的编码解（UTF-16 必须走这条，否则逐字节解码必乱）。
+  if (bytes.byteLength >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
+    return new TextDecoder('utf-8').decode(bytes.subarray(3))
   }
+  if (bytes.byteLength >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return new TextDecoder('utf-16le').decode(bytes.subarray(2))
+  }
+  if (bytes.byteLength >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return new TextDecoder('utf-16be').decode(bytes.subarray(2))
+  }
+  // 2) 无 BOM：严格 UTF-8 → GBK/GB18030 与 Big5 中挑"解码质量更好"的那个。
+  //    GB18030 几乎映射全部二字节序列（非法字节落在 PUA U+E000~F8FF 而非报错），
+  //    所以不能只靠"能不能解"区分 Big5 —— 用 U+FFFD 与 PUA 占比打分：
+  //    真正的 GBK/GB18030 文本在 gb18030 下几乎无泄漏字符（平票时优先 GB18030，
+  //    因为中国大陆小说遗留编码绝大多数是 GBK/GB18030）；真正的 Big5 文本在 gb18030
+  //    下必然产生泄漏字符，此时 Big5 胜出。
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    // 非 UTF-8，走下面两种传统中文编码的评分。
+  }
+  return scoreLegacyDecode(bytes)
+}
+
+/** 统计解码结果里的"泄漏字符"：替换符 U+FFFD + 私用区 U+E000~F8FF（GB18030 未定义映射的落点）。 */
+function countInvalidChars(text: string): number {
+  let n = 0
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0
+    if (code === 0xfffd || (code >= 0xe000 && code <= 0xf8ff)) n += 1
+  }
+  return n
+}
+
+/** 在 GB18030 与 Big5 之间按解码质量挑一个；平票优先 GB18030（见 decodeTxt 注释）。 */
+function scoreLegacyDecode(bytes: Uint8Array): string {
+  const gb = new TextDecoder('gb18030').decode(bytes)
+  const big5 = new TextDecoder('big5').decode(bytes)
+  return countInvalidChars(gb) <= countInvalidChars(big5) ? gb : big5
 }
 
 interface Chapter {

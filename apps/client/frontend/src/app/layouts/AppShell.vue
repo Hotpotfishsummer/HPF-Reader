@@ -51,20 +51,20 @@ const syncTooltip = computed(() => {
 })
 
 const syncDotClass = computed(() => {
-  if (auth.sessionExpired) return 'bg-rose-500'
+  if (auth.sessionExpired) return 'bg-danger'
   switch (sync.state.value.phase) {
     case 'idle':
-      return 'bg-emerald-500'
+      return 'bg-success'
     case 'offline':
-      return 'bg-amber-500'
+      return 'bg-warning'
     case 'conflict':
-      return 'bg-rose-500'
+      return 'bg-danger'
     case 'auth':
-      return 'bg-rose-500'
+      return 'bg-danger'
     case 'error':
-      return 'bg-rose-500'
+      return 'bg-danger'
     default:
-      return 'bg-sky-500 animate-pulse'
+      return 'bg-info animate-pulse'
   }
 })
 
@@ -169,7 +169,7 @@ function handleHeaderDblClick(event: MouseEvent): void {
             · {{ sync.state.value.pendingCount }}
           </span>
         </button>
-        <span v-if="syncJustSucceeded" class="text-xs text-emerald-600">{{ t('settings.serverSynced') }}</span>
+        <span v-if="syncJustSucceeded" class="text-xs text-success-fg">{{ t('settings.serverSynced') }}</span>
         <button
           v-if="!auth.isAuthenticated"
           type="button"
@@ -183,7 +183,7 @@ function handleHeaderDblClick(event: MouseEvent): void {
           v-else
           class="flex items-center gap-1.5 rounded-full border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] px-2.5 py-0.5 text-xs text-[var(--color-text-secondary)]"
         >
-          <span class="h-2 w-2 rounded-full bg-emerald-500" />
+          <span class="h-2 w-2 rounded-full bg-success" />
           <span class="max-w-[12ch] truncate">{{ auth.email }}</span>
         </div>
       </div>

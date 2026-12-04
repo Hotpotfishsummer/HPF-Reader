@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { FoliateEngine, SearchResultGroup, SearchResultItem } from '../useFoliateEngine'
+import { ChevronDown, ChevronUp, X } from 'lucide-vue-next'
 
 const props = defineProps<{
   open: boolean
@@ -147,7 +148,7 @@ onBeforeUnmount(() => {
           class="rounded p-1 text-xs text-[var(--color-text-tertiary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)] transition"
           @click="emit('close')"
         >
-          ✕
+          <X aria-hidden="true" class="h-3.5 w-3.5" />
         </button>
       </div>
 
@@ -168,7 +169,7 @@ onBeforeUnmount(() => {
           title="清空"
           @click="clearSearch"
         >
-          ✕
+          <X aria-hidden="true" class="h-3.5 w-3.5" />
         </button>
         <button
           type="submit"
@@ -203,7 +204,7 @@ onBeforeUnmount(() => {
             :title="t('reader.searchPrev')"
             @click="prevMatch"
           >
-            ↑
+            <ChevronUp aria-hidden="true" class="h-3.5 w-3.5" />
           </button>
           <button
             type="button"
@@ -212,7 +213,7 @@ onBeforeUnmount(() => {
             :title="t('reader.searchNext')"
             @click="nextMatch"
           >
-            ↓
+            <ChevronDown aria-hidden="true" class="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
@@ -269,7 +270,7 @@ onBeforeUnmount(() => {
           >
             <p class="text-[11px] text-[var(--color-text-secondary)]">
               <span>{{ sub.excerpt.pre }}</span>
-              <mark class="rounded bg-amber-300 dark:bg-amber-500/50 px-0.5 font-bold text-neutral-900 dark:text-neutral-100">
+              <mark class="rounded bg-warning bg-warning px-0.5 font-bold text-[var(--color-warning-contrast)]">
                 {{ sub.excerpt.match }}
               </mark>
               <span>{{ sub.excerpt.post }}</span>

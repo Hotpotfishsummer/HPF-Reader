@@ -4,7 +4,7 @@ import type { AppLocale } from '@/i18n'
 import { isAppLocale, setLocale as applyLocale } from '@/i18n'
 import { DEFAULT_NEXT_KEYS, DEFAULT_PREV_KEYS } from '@/reader/pageTurnInput'
 
-export type UiTheme = 'light' | 'dark'
+export type UiTheme = 'light' | 'dark' | 'system'
 export type ReaderTheme = 'light' | 'sepia' | 'dark' | 'ink'
 export type PageTurnAnimation = 'none' | 'slide' | 'fade' | 'curl' | 'eink'
 
@@ -32,6 +32,33 @@ export const useSettingsStore = defineStore(
   () => {
     const theme = ref<UiTheme>('light')
     const readerTheme = ref<ReaderTheme>('light')
+
+    /**
+     * 系统级深色偏好（仅 `system` 档读取）。
+     * 初始值同步取一次，避免 watcher 的 immediate 落在旧值上。
+     */
+    const systemDark = ref(
+      typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+        ? window.matchMedia('(prefers-color-scheme: dark)').matches
+        : false,
+    )
+
+    /**
+     * 实际生效的 UI 主题：`system` 档跟随操作系统偏好实时切换，
+     * 组件里一律读它，不要再拿 `theme` 原值当主题。
+     */
+    const effectiveTheme = computed<'light' | 'dark'>(() =>
+      theme.value === 'system' ? (systemDark.value ? 'dark' : 'light') : theme.value,
+    )
+
+    // 订阅系统主题变化（Pinia store 是应用级单例，监听常驻可接受）。
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      const mq = window.matchMedia('(prefers-color-scheme: dark)')
+      const onSystemThemeChange = (event: MediaQueryListEvent): void => {
+        systemDark.value = event.matches
+      }
+      mq.addEventListener('change', onSystemThemeChange)
+    }
     const fontSize = ref(18)
     const lineHeight = ref(1.65)
     const marginInline = ref(48)
@@ -137,10 +164,14 @@ export const useSettingsStore = defineStore(
      * 只做 ① 就会出现"主题只换了一半"的经典 bug。
      */
     watch(
-      [theme, readerTheme, locale, einkMode],
-      ([uiTheme, rTheme, nextLocale, isEink]) => {
+      [theme, systemDark, readerTheme, locale, einkMode],
+      ([uiTheme, _, rTheme, nextLocale, isEink]) => {
         const root = document.documentElement
-        root.dataset['theme'] = uiTheme
+        // ★ system 档在此解析成实际主题：dataset.theme 永远只写 light/dark，
+        //   CSS 暗色块与 color-scheme 都只认这两个值。
+        const resolved: 'light' | 'dark' =
+          uiTheme === 'system' ? (systemDark.value ? 'dark' : 'light') : uiTheme
+        root.dataset['theme'] = resolved
         root.dataset['readerTheme'] = rTheme
         root.dataset['readerDark'] = rTheme === 'dark' ? 'true' : 'false'
         root.dataset['eink'] = isEink || rTheme === 'ink' ? 'true' : 'false'
@@ -152,6 +183,7 @@ export const useSettingsStore = defineStore(
 
     return {
       theme,
+      effectiveTheme,
       readerTheme,
       fontSize,
       lineHeight,
