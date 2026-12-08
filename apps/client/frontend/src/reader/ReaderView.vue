@@ -39,7 +39,7 @@ import {
   resolveReaderProgress,
   type RemoteProgress,
 } from './progressStore'
-import { createProgressSync } from './progressSync'
+import { createProgressSync, lookupServerBookId } from './progressSync'
 import { getSyncEngine, getSyncRuntime } from '@/features/sync/runtime'
 import ReaderToolbar from './components/ReaderToolbar.vue'
 import { Cloud } from 'lucide-vue-next'
@@ -342,6 +342,13 @@ const resumedFrom = ref('')
 const remoteResume = ref<RemoteProgress | null>(null)
 /** 当前书的 contentHash：用来把本地书映射到 server bookId（内容哈希是唯一桥梁）。 */
 let contentHash: string | null = null
+const contentHashRef = ref<string | null>(null)
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const graphBookId = computed(() => {
+  const mapped = lookupServerBookId(contentHashRef.value, resolveEngine())
+  if (mapped) return mapped
+  return UUID_RE.test(bookId.value) ? bookId.value : ''
+})
 /** contentHash 是否已经是"可信的完整哈希"（否则不写进进度 op，避免服务端按错副本合并）。 */
 let contentHashKnown = false
 
@@ -1101,6 +1108,7 @@ function resetBookScopedState(): void {
   resumedFrom.value = ''
   remoteResume.value = null
   contentHash = null
+  contentHashRef.value = null
   contentHashKnown = false
   lastSaved = ''
   progressSyncReady = false
@@ -1174,6 +1182,7 @@ async function loadBook(): Promise<void> {
       rememberBook(payload)
     }
     contentHash = payload.book.contentHash || null
+    contentHashRef.value = contentHash
     contentHashKnown = isHexHash(contentHash)
     bookFormat.value = (payload.book.format || 'epub').toLowerCase()
 
@@ -1268,6 +1277,16 @@ function toggleSearch(): void {
     () => (typographyOpen.value = false),
     () => (bookmarksOpen.value = false),
   ])
+}
+
+/** 顶部工具栏快捷入口：打开左侧抽屉并切换到「人物图谱」Tab；再次点击收起。 */
+function toggleGraph(): void {
+  if (tocOpen.value && drawerTab.value === 'graph') {
+    tocOpen.value = false
+    return
+  }
+  drawerTab.value = 'graph'
+  tocOpen.value = true
 }
 
 function toggleBookmarks(): void {
@@ -1501,8 +1520,9 @@ const selectionBarStyle = computed<Record<string, string>>(() => {
       顶部状态栏/工具栏：**默认收起**（见 barShown）。
       ★ 进出都用 .t-bar 过渡，只动 opacity / translateY —— 纯合成，
         不会因为"展开一个 48px 的条"而触发布局。
-      ★ 高度让位靠下面那层的 padding（pt-12 ↔ pt-0）配合 useReaderReflow：
-        栏收起来时正文要真的往上吃到那 48px。
+      ★ 只有常驻（barPinned）时才给下方让出 pt-12（48px）；自动隐藏模式下
+        工具栏作为悬浮层（absolute top-0 z-10）覆盖在顶部之上，绝不改变阅读面高度，
+        避免悬停展开/收起时触发 ResizeObserver 导致缩放与不稳定翻页。
     -->
     <Transition name="t-bar">
       <ReaderToolbar
@@ -1525,6 +1545,7 @@ const selectionBarStyle = computed<Record<string, string>>(() => {
         :tts-open="ttsOpen"
         :ai-open="aiPanelOpen"
         :glossary-open="glossaryOpen"
+        :graph-open="tocOpen && drawerTab === 'graph'"
         :is-fullscreen="isFullscreen"
         :pinned="barPinned"
         @back="goBack"
@@ -1534,6 +1555,7 @@ const selectionBarStyle = computed<Record<string, string>>(() => {
         @cycle-theme="cycleTheme"
         @toggle-ai="toggleAiPanel"
         @toggle-glossary="toggleGlossary"
+        @toggle-graph="toggleGraph"
         @toggle-bilingual="toggleBilingual"
         @toggle-tts="toggleTts"
         @toggle-typography="toggleTypography"
@@ -1546,11 +1568,10 @@ const selectionBarStyle = computed<Record<string, string>>(() => {
     </Transition>
 
     <!--
-      ★ pt-12 / pt-0 跟着状态栏走：栏在就给它让出 48px，收起来就还给正文。
-      这一步会改阅读面高度，由 useReaderReflow 的调度器合并成一次**离散**重排
-      （不是每帧重排，所以不会把"阻滞感"带回来）。
+      ★ 仅在 barPinned（常驻模式）时让出 48px（pt-12）；自动隐藏模式下保持 pt-0，
+      由工具栏自身作为顶部悬浮层盖在阅读面上方，避免悬停显隐引起阅读面尺寸变化与重排翻页。
     -->
-    <div class="flex min-h-0 w-full flex-1" :class="barShown ? 'pt-12' : 'pt-0'">
+    <div class="flex min-h-0 w-full flex-1" :class="barPinned ? 'pt-12' : 'pt-0'">
       <!--
         宽屏横屏：目录常驻侧栏（不覆盖正文），可折叠。
         ★ 刻意**不给侧栏做宽度过渡**：侧栏是布局参与者，宽度一动正文宽度就跟着动，
@@ -1561,6 +1582,7 @@ const selectionBarStyle = computed<Record<string, string>>(() => {
         v-if="layout.tocMode === 'sidebar' && tocOpen"
         data-testid="toc-sidebar"
         class="hpf-rise-in w-64 shrink-0 overflow-auto border-r border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-3 flex flex-col"
+        :class="!barPinned && barShown ? 'mt-12' : 'mt-0'"
       >
         <ReaderDrawer
           v-model:tab="drawerTab"
@@ -1570,6 +1592,8 @@ const selectionBarStyle = computed<Record<string, string>>(() => {
           :book-title="chapterLabel || t('reader.title')"
           :compact="layout.compact"
           :show-close="false"
+          :book-id="graphBookId"
+          :current-chapter-index="currentChapterIndex"
           @jump-toc="openTocItem"
           @jump-annotation="(ann) => { void jumpTo(ann.cfi) }"
           @jump-cfi="(cfi) => { void jumpTo(cfi) }"
@@ -1624,6 +1648,8 @@ const selectionBarStyle = computed<Record<string, string>>(() => {
           :book-title="chapterLabel || t('reader.title')"
           :compact="layout.compact"
           :show-close="true"
+          :book-id="graphBookId"
+          :current-chapter-index="currentChapterIndex"
           @close="tocOpen = false"
           @jump-toc="(target) => { openTocItem(target); tocOpen = false }"
           @jump-annotation="(ann) => { void jumpTo(ann.cfi); tocOpen = false }"

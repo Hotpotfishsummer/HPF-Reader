@@ -12,6 +12,7 @@ import {
   Languages,
   Maximize2,
   Minimize2,
+  Network,
   PanelLeft,
   Pin,
   Search,
@@ -57,6 +58,7 @@ const props = defineProps<{
   typographyOpen?: boolean
   aiOpen?: boolean
   glossaryOpen?: boolean
+  graphOpen?: boolean
   isFullscreen?: boolean
   /** 顶部状态栏是否常驻（pin）：true 时不再自动收起，按钮也显示"取消固定"。 */
   pinned: boolean
@@ -70,6 +72,7 @@ const emit = defineEmits<{
   'cycle-theme': []
   'toggle-ai': []
   'toggle-glossary': []
+  'toggle-graph': []
   'toggle-typography': []
   'toggle-bilingual': []
   'toggle-tts': []
@@ -238,6 +241,19 @@ const progressRatio = computed(() => Math.min(1, Math.max(0, props.progress / 10
       @click="emit('toggle-ai')"
     >
       <Sparkles aria-hidden="true" class="h-4 w-4" />
+    </button>
+
+    <!-- ★ 人物关系图谱快捷入口：直接展开左侧抽屉并切到图谱 Tab -->
+    <button
+      type="button"
+      data-testid="toggle-graph"
+      :aria-label="t('reader.graph')"
+      :title="t('reader.graph')"
+      class="hpf-press hpf-focus shrink-0 rounded px-2 py-1 text-sm transition"
+      :class="props.graphOpen ? 'text-[var(--color-accent)] font-bold bg-[var(--color-accent)]/10' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]'"
+      @click="emit('toggle-graph')"
+    >
+      <Network aria-hidden="true" class="h-4 w-4" />
     </button>
 
     <button

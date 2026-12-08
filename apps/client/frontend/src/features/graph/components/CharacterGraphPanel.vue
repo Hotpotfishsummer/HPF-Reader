@@ -1,0 +1,443 @@
+<script setup lang="ts">
+import { computed, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import {
+  VNetworkGraph,
+  type Edges,
+  type EventHandlers,
+  type Nodes,
+  type UserConfigs,
+} from 'v-network-graph'
+import { ForceLayout, type ForceEdgeDatum, type ForceNodeDatum } from 'v-network-graph/lib/force-layout'
+import type * as d3ForceType from 'd3-force'
+import * as d3Force from 'd3-force'
+import 'v-network-graph/lib/style.css'
+import { useCharacterGraph } from '../graphStore'
+import type { CharacterGraphEdge, CharacterGraphNode } from '../types'
+
+/**
+ * 人物关系图谱面板（M6-3）。
+ *
+ * 设计要点：
+ *
+ * 1. **随进度揭示（防剧透）**：只渲染「当前已读章节」的子图 ——
+ *    graphStore.filterGraphByChapter 是闸门，本组件不再做章节判断。
+ *    顶部常驻「当前进度：第 N 章」，让读者知道图谱为什么"不全"。
+ *
+ * 2. **空态是正常情况**：后端抽取流水线（M6-1/2）还在并行开发，
+ *    很多书会返回空图谱。空态显示引导文案，不报错、不转圈。
+ *
+ * 3. **共现边用虚线**：relType === 'cooccur' 的边只是"同章出现"，
+ *    与有明确语义的关系（父女/恋人）视觉权重必须不同。
+ *
+ * 4. 节点 = 人物卡片（canonical 名 + 出场章数），点击出侧栏详情；
+ *    拖动 / 缩放是 v-network-graph 内建行为（view.panEnabled / zoomEnabled）。
+ */
+
+const props = defineProps<{
+  bookId: string
+  /** 当前阅读章节序号（useFoliateEngine 的 lastLocation.index）。 */
+  currentChapterIndex: number
+}>()
+
+const { t } = useI18n()
+
+const graph = useCharacterGraph(
+  () => props.bookId,
+  () => props.currentChapterIndex,
+)
+
+// 首次挂载与切换书/章节跳变时拉取。
+watch(
+  () => [props.bookId, props.currentChapterIndex] as const,
+  (curr, prev) => {
+    const id = curr[0]
+    const prevId = prev?.[0]
+    if (id !== '' && (id !== prevId || !graph.loaded.value)) void graph.reload()
+  },
+  { immediate: true },
+)
+
+const maxChapterCount = computed(() => {
+  let max = 1
+  for (const n of graph.nodes.value) {
+    if (n.chapterCount > max) max = n.chapterCount
+  }
+  return max
+})
+
+function calcNodeRadius(chapterCount: number, maxCount: number): number {
+  const ratio = maxCount > 0 ? Math.min(1, Math.max(0, chapterCount / maxCount)) : 0
+  return Math.round(14 + ratio * 14)
+}
+
+/** v-network-graph 的 nodes：Record<id, {name, ...}>。 */
+const vngNodes = computed<Nodes>(() => {
+  const out: Nodes = {}
+  const max = maxChapterCount.value
+  for (const n of graph.nodes.value) {
+    out[n.id] = {
+      name: n.canonical,
+      chapterCount: n.chapterCount,
+      kind: n.kind,
+      radius: calcNodeRadius(n.chapterCount, max),
+    }
+  }
+  return out
+})
+
+/** v-network-graph 的 edges：Record<id, {source, target, ...}>。 */
+const vngEdges = computed<Edges>(() => {
+  const out: Edges = {}
+  for (const e of graph.edges.value) {
+    out[e.id] = {
+      id: e.id,
+      source: e.from,
+      target: e.to,
+      label: e.relLabel ?? undefined,
+      dashed: e.relType === 'cooccur',
+      confidence: e.confidence,
+    }
+  }
+  return out
+})
+
+/** 力导向布局：d3-force 模拟，拖动固定位置。 */
+const layoutHandler = new ForceLayout({
+  positionFixedByDrag: true,
+  positionFixedByClickWithAltKey: true,
+  createSimulation: (
+    d3: typeof d3ForceType,
+    nodes: ForceNodeDatum[],
+    edges: ForceEdgeDatum[],
+  ) =>
+    d3
+      .forceSimulation(nodes)
+      .force('charge', d3Force.forceManyBody().strength(-260))
+      .force(
+        'link',
+        d3Force
+          .forceLink<ForceNodeDatum, ForceEdgeDatum>(edges)
+          .id((d) => d.id)
+          .distance(110),
+      )
+      .force('center', d3Force.forceCenter())
+      .force('collide', d3Force.forceCollide(34)),
+})
+
+const hoveredNodeId = ref<string | null>(null)
+const hoveredEdgeId = ref<string | null>(null)
+
+function isIncidentToHovered(edge: { source: string; target: string; id?: string }): boolean {
+  if (hoveredEdgeId.value !== null && edge.id === hoveredEdgeId.value) return true
+  if (hoveredNodeId.value !== null) {
+    return edge.source === hoveredNodeId.value || edge.target === hoveredNodeId.value
+  }
+  return false
+}
+
+const configs = reactive<UserConfigs>({
+  view: {
+    panEnabled: true,
+    zoomEnabled: true,
+    fitContentMargin: 24,
+    autoPanAndZoomOnLoad: 'fit-content',
+    layoutHandler,
+  },
+  node: {
+    normal: {
+      type: 'circle',
+      radius: (node) => (node as { radius?: number }).radius ?? 18,
+      color: 'var(--color-surface-sunken)',
+      strokeColor: 'var(--color-accent)',
+      strokeWidth: 1.5,
+    },
+    hover: { color: 'var(--color-surface-raised)', strokeWidth: 2.5 },
+    selected: { strokeWidth: 3 },
+    selectable: true,
+    label: {
+      visible: true,
+      fontSize: 11,
+      color: 'var(--color-text-primary)',
+      direction: 'south',
+      margin: 4,
+    },
+  },
+  edge: {
+    normal: {
+      width: (edge) => {
+        const e = edge as { source: string; target: string; id?: string; confidence?: number }
+        if (isIncidentToHovered(e)) return 2.5
+        return 1 + (e.confidence ?? 0.3) * 1.4
+      },
+      color: (edge) =>
+        isIncidentToHovered(edge as { source: string; target: string; id?: string })
+          ? 'var(--color-accent)'
+          : 'var(--color-border-subtle)',
+      // ★ 共现边 = 虚线（语义权重低于明确关系）。
+      dasharray: (edge) => ((edge as { dashed?: boolean }).dashed ? '4 3' : '0'),
+    },
+    hover: { color: 'var(--color-accent)', width: 2.5 },
+    selectable: true,
+    label: {
+      fontSize: 9,
+      color: 'var(--color-text-tertiary)',
+      margin: 2,
+      padding: 2,
+    },
+    marker: { target: { type: 'none' } },
+  },
+})
+
+/** 选中节点的侧栏详情。 */
+const selectedNodeId = ref<string | null>(null)
+const selectedNode = computed<CharacterGraphNode | null>(() => {
+  if (selectedNodeId.value === null) return null
+  return graph.nodes.value.find((n) => n.id === selectedNodeId.value) ?? null
+})
+/** 选中节点的关系列表（侧栏，按置信度降序）。 */
+const selectedRels = computed<CharacterGraphEdge[]>(() => {
+  if (selectedNodeId.value === null) return []
+  return graph.edges.value
+    .filter((e) => e.from === selectedNodeId.value || e.to === selectedNodeId.value)
+    .slice()
+    .sort((a, b) => b.confidence - a.confidence)
+})
+
+const hoveredNode = computed<CharacterGraphNode | null>(() => {
+  if (hoveredNodeId.value === null) return null
+  return graph.nodes.value.find((n) => n.id === hoveredNodeId.value) ?? null
+})
+
+const hoveredAliases = computed<string[]>(() => hoveredNode.value?.aliases ?? [])
+const selectedAliases = computed<string[]>(() => selectedNode.value?.aliases ?? [])
+
+const hoveredNodeRels = computed<CharacterGraphEdge[]>(() => {
+  if (hoveredNodeId.value === null) return []
+  return graph.edges.value
+    .filter((e) => e.from === hoveredNodeId.value || e.to === hoveredNodeId.value)
+    .slice()
+    .sort((a, b) => b.confidence - a.confidence)
+})
+
+const hoveredEdge = computed<CharacterGraphEdge | null>(() => {
+  if (hoveredEdgeId.value === null) return null
+  return graph.edges.value.find((e) => e.id === hoveredEdgeId.value) ?? null
+})
+
+function edgeLabelText(e: CharacterGraphEdge): string {
+  if (e.relLabel) return e.relLabel
+  if (e.relType === 'cooccur') return t('reader.graphCooccur')
+  return e.relType
+}
+
+function peerName(e: CharacterGraphEdge, selfId: string): string {
+  return nodeName(e.from === selfId ? e.to : e.from)
+}
+
+function nodeName(id: string): string {
+  return graph.nodes.value.find((n) => n.id === id)?.canonical ?? id
+}
+
+const eventHandlers: EventHandlers = {
+  'node:click': ({ node }) => {
+    selectedNodeId.value = node
+  },
+  'view:click': () => {
+    selectedNodeId.value = null
+  },
+  'node:pointerover': ({ node }) => {
+    hoveredNodeId.value = node
+    hoveredEdgeId.value = null
+  },
+  'node:pointerout': ({ node }) => {
+    if (hoveredNodeId.value === node) hoveredNodeId.value = null
+  },
+  'edge:pointerover': ({ edge }) => {
+    if (edge) {
+      hoveredEdgeId.value = edge
+      hoveredNodeId.value = null
+    }
+  },
+  'edge:pointerout': ({ edge }) => {
+    if (hoveredEdgeId.value === edge) hoveredEdgeId.value = null
+  },
+}
+
+const isEmpty = computed(
+  () => graph.loaded.value && !graph.loading.value && graph.nodes.value.length === 0,
+)
+</script>
+
+<template>
+  <div data-testid="character-graph-panel" class="flex h-full flex-col">
+    <!-- 顶部：当前进度（防剧透提示） + 生成/重分析入口 -->
+    <div class="mb-2 flex shrink-0 items-center justify-between gap-2 text-[11px] text-[var(--color-text-tertiary)]">
+      <span data-testid="graph-progress" class="truncate">
+        {{ t('reader.graphProgress', { n: graph.maxChapter.value + 1 }) }}
+      </span>
+      <div class="flex shrink-0 items-center gap-1.5">
+        <span v-if="graph.generating.value">
+          {{ t('reader.graphGenerating', { n: graph.generateProgress.value }) }}
+        </span>
+        <span v-else-if="graph.loading.value">{{ t('ai.loading') }}</span>
+        <button
+          v-else-if="graph.nodes.value.length > 0"
+          type="button"
+          data-testid="graph-regenerate"
+          class="rounded border border-[var(--color-border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]"
+          @click="graph.generate()"
+        >
+          {{ t('reader.graphRegenerate') }}
+        </button>
+      </div>
+    </div>
+
+    <p
+      v-if="props.bookId === '' || graph.notFound.value"
+      data-testid="graph-not-found"
+      class="mb-2 shrink-0 rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-sunken)] px-2.5 py-2 text-[11px] leading-relaxed text-[var(--color-text-secondary)]"
+    >
+      {{ t('reader.graphNotAvailable') }}
+    </p>
+
+    <p
+      v-else-if="graph.error.value"
+      data-testid="graph-error"
+      class="mb-2 shrink-0 rounded border border-danger/20 bg-danger/10 px-2 py-1.5 text-[10px] text-danger-fg"
+    >
+      {{ graph.error.value }}
+    </p>
+
+    <!-- 空态：后端还没抽出实体是正常情况，提供一键生成按钮 -->
+    <div
+      v-if="isEmpty"
+      data-testid="graph-empty"
+      class="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-8 text-center text-xs leading-relaxed text-[var(--color-text-tertiary)]"
+    >
+      <p>{{ t('reader.graphEmpty') }}</p>
+      <button
+        type="button"
+        data-testid="graph-generate"
+        :disabled="graph.generating.value"
+        class="rounded-md bg-[var(--color-accent)] px-3 py-1.5 text-xs font-medium text-white shadow-sm transition hover:opacity-90 disabled:opacity-50"
+        @click="graph.generate()"
+      >
+        {{
+          graph.generating.value
+            ? t('reader.graphGenerating', { n: graph.generateProgress.value })
+            : t('reader.graphGenerate')
+        }}
+      </button>
+    </div>
+
+    <div v-else class="relative min-h-0 flex-1">
+      <VNetworkGraph
+        class="h-full w-full"
+        :nodes="vngNodes"
+        :edges="vngEdges"
+        :configs="configs"
+        :event-handlers="eventHandlers"
+      />
+
+      <!-- 悬停浮窗：鼠标放上节点或连线时即时预览关系 -->
+      <div
+        v-if="hoveredEdge"
+        data-testid="graph-hover-edge"
+        class="pointer-events-none absolute bottom-2 left-2 right-2 z-10 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)]/95 px-2.5 py-2 text-[11px] shadow-lg backdrop-blur-sm"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-medium text-[var(--color-text-primary)]">
+            {{ nodeName(hoveredEdge.from) }}
+            <span class="mx-1 text-[var(--color-accent)]">{{ edgeLabelText(hoveredEdge) }}</span>
+            {{ nodeName(hoveredEdge.to) }}
+          </span>
+          <span class="shrink-0 text-[10px] text-[var(--color-text-tertiary)]">
+            {{ t('reader.graphConfidence', { n: Math.round(hoveredEdge.confidence * 100) }) }}
+          </span>
+        </div>
+        <p class="mt-0.5 text-[10px] text-[var(--color-text-tertiary)]">
+          {{ t('reader.graphFirstChapter', { n: hoveredEdge.firstChapter + 1 }) }}
+        </p>
+        <p v-if="hoveredEdge.evidence" class="mt-1 line-clamp-2 text-[10px] italic text-[var(--color-text-secondary)]">
+          “{{ hoveredEdge.evidence }}”
+        </p>
+      </div>
+
+      <div
+        v-else-if="hoveredNode"
+        data-testid="graph-hover-node"
+        class="pointer-events-none absolute bottom-2 left-2 right-2 z-10 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)]/95 px-2.5 py-2 text-[11px] shadow-lg backdrop-blur-sm"
+      >
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-semibold text-[var(--color-text-primary)]">{{ hoveredNode.canonical }}</span>
+          <span class="shrink-0 text-[10px] text-[var(--color-text-tertiary)]">
+            {{ t('reader.graphChapterCount', { n: hoveredNode.chapterCount }) }}
+          </span>
+        </div>
+        <p v-if="hoveredAliases.length > 0" class="mt-0.5 truncate text-[10px] text-[var(--color-text-tertiary)]">
+          {{ t('reader.graphAliases') }}: {{ hoveredAliases.slice(0, 4).join('、') }}
+          <span v-if="hoveredAliases.length > 4">+{{ hoveredAliases.length - 4 }}</span>
+        </p>
+        <ul v-if="hoveredNodeRels.length > 0" class="mt-1.5 space-y-0.5 border-t border-[var(--color-border-subtle)] pt-1">
+          <li
+            v-for="rel in hoveredNodeRels.slice(0, 4)"
+            :key="rel.id"
+            class="flex items-center justify-between text-[10px] text-[var(--color-text-secondary)]"
+          >
+            <span class="truncate">
+              {{ peerName(rel, hoveredNode.id) }}
+              <span class="mx-1 text-[var(--color-accent)]">· {{ edgeLabelText(rel) }}</span>
+            </span>
+            <span class="ml-2 shrink-0 text-[var(--color-text-tertiary)]">{{ Math.round(rel.confidence * 100) }}%</span>
+          </li>
+        </ul>
+      </div>
+
+      <!-- 节点详情侧栏 -->
+      <div
+        v-if="selectedNode"
+        data-testid="graph-node-detail"
+        class="absolute right-1 top-1 z-20 max-h-[70%] w-48 overflow-y-auto rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-2.5 text-xs shadow-xl"
+      >
+        <p class="text-sm font-semibold text-[var(--color-text-primary)]">
+          {{ selectedNode.canonical }}
+        </p>
+        <p class="mt-0.5 text-[10px] text-[var(--color-text-tertiary)]">
+          {{ t('reader.graphChapterCount', { n: selectedNode.chapterCount }) }}
+        </p>
+        <p v-if="selectedAliases.length > 0" class="mt-1 text-[10px] leading-snug text-[var(--color-text-tertiary)]">
+          {{ t('reader.graphAliases') }}: {{ selectedAliases.join('、') }}
+        </p>
+        <div v-if="selectedRels.length > 0" class="mt-2 border-t border-[var(--color-border-subtle)] pt-1.5">
+          <p class="mb-1 text-[10px] font-medium text-[var(--color-text-tertiary)]">
+            {{ t('reader.graphConnections', { n: selectedRels.length }) }}
+          </p>
+          <ul class="space-y-1">
+            <li
+              v-for="rel in selectedRels"
+              :key="rel.id"
+              class="text-[10px] text-[var(--color-text-secondary)]"
+            >
+              <div class="flex items-center justify-between gap-1">
+                <span class="truncate font-medium">{{ peerName(rel, selectedNode.id) }}</span>
+                <span class="shrink-0 text-[var(--color-accent)]">{{ edgeLabelText(rel) }}</span>
+              </div>
+              <div class="text-[9px] text-[var(--color-text-tertiary)]">
+                {{ Math.round(rel.confidence * 100) }}%
+                <span v-if="rel.evidence">· “{{ rel.evidence }}”</span>
+              </div>
+            </li>
+          </ul>
+        </div>
+        <button
+          type="button"
+          class="mt-2 w-full rounded border border-[var(--color-border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]"
+          @click="selectedNodeId = null"
+        >
+          {{ t('reader.graphClose') }}
+        </button>
+      </div>
+    </div>
+  </div>
+</template>

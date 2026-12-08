@@ -206,25 +206,68 @@ func Cluster(forms []Form) []Group {
 		}
 	}
 
-	// 3) 子串包含：全名的 token 集合包含短名。
-	// 只在**不同根**之间做，且要求短名有长度 >= 2 的 token，避免单字母把一切吃掉。
-	for i := 0; i < len(uniq); i++ {
-		for j := 0; j < len(uniq); j++ {
+	// 3) 子串包含：全名的 token 集合（或纯汉字连续子串）包含短名。
+	//
+	// 安全护栏（防同姓家族传递误合并）：
+	// 若短名 b（如 "bennet" 或 "格雷"）同时匹配 >= 2 个互不相同的长名根（如 "elizabeth bennet"
+	// 与 "jane bennet"），说明 b 是家族共有姓氏或歧义简称，**禁止强合并**。
+	// 仅当短名唯一指向单个长名根时才执行 union。
+	type subMatch struct {
+		longIdx int
+		detail  string
+	}
+	matchesByShort := make(map[int][]subMatch)
+	for j := 0; j < len(uniq); j++ {
+		b := keys[j].NormKey
+		if b == "" {
+			continue
+		}
+		for i := 0; i < len(uniq); i++ {
 			if i == j || find(i) == find(j) {
 				continue
 			}
-			a, b := keys[i].NormKey, keys[j].NormKey
-			if a == "" || b == "" {
+			a := keys[i].NormKey
+			if a == "" {
 				continue
 			}
-			if !tokenSubset(a, b) {
-				continue
+			if subsetMatch(a, b) {
+				matchesByShort[j] = append(matchesByShort[j], subMatch{
+					longIdx: i,
+					detail:  a + " contains " + b,
+				})
 			}
-			union(i, j)
-			detail := a + " contains " + b
-			addEv(i, Evidence{Kind: EvidenceSubstring, Detail: detail})
-			addEv(j, Evidence{Kind: EvidenceSubstring, Detail: detail})
 		}
+	}
+	// 按短名长度降序处理（更长的简称先归并，避免多层子串互相干扰）。
+	shortIdxs := make([]int, 0, len(matchesByShort))
+	for j := range matchesByShort {
+		shortIdxs = append(shortIdxs, j)
+	}
+	sort.Slice(shortIdxs, func(x, y int) bool {
+		lx := len([]rune(keys[shortIdxs[x]].NormKey))
+		ly := len([]rune(keys[shortIdxs[y]].NormKey))
+		if lx != ly {
+			return lx > ly
+		}
+		return shortIdxs[x] < shortIdxs[y]
+	})
+	for _, j := range shortIdxs {
+		ms := matchesByShort[j]
+		distinctRoots := map[int]int{}
+		for _, m := range ms {
+			distinctRoots[find(m.longIdx)] = m.longIdx
+		}
+		if len(distinctRoots) != 1 {
+			// 歧义简称（如共有姓氏）：不自动合并，只记弱证据供人工确认。
+			continue
+		}
+		target := ms[0].longIdx
+		if find(target) == find(j) {
+			continue
+		}
+		union(target, j)
+		addEv(target, Evidence{Kind: EvidenceSubstring, Detail: ms[0].detail})
+		addEv(j, Evidence{Kind: EvidenceSubstring, Detail: ms[0].detail})
 	}
 
 	// 4) 相似度：只记录证据，**不合并**。
@@ -304,6 +347,31 @@ func pickCanonical(members []Form) string {
 		}
 	}
 	return best.Surface
+}
+
+// subsetMatch 判断 a 是否在词元级或纯汉字连续子串级真包含 b。
+func subsetMatch(a, b string) bool {
+	if tokenSubset(a, b) {
+		return true
+	}
+	return hanContiguousSubset(a, b)
+}
+
+// hanContiguousSubset 处理中文无空格人名/截断称呼（如「安娜塔希娅」⊇「安娜塔希」、「克里斯钦」⊇「斯钦」）。
+// 仅在两串均含汉字、短串无空格且长度 >= 2 个汉字时生效，并受外层「唯一长名根」护栏保护。
+func hanContiguousSubset(a, b string) bool {
+	if a == b || strings.Contains(b, " ") {
+		return false
+	}
+	if !HasHan(a) || !HasHan(b) {
+		return false
+	}
+	ca := strings.ReplaceAll(a, " ", "")
+	ra, rb := []rune(ca), []rune(b)
+	if len(rb) < 2 || len(ra) <= len(rb) {
+		return false
+	}
+	return strings.Contains(ca, b)
 }
 
 // tokenSubset 判断 a 的 token 集合是否真包含 b（b 的每个 token 都在 a 里）。

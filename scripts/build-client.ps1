@@ -19,9 +19,16 @@ if (Test-Path $envScript) {
     . $envScript
 }
 
+# 构建产物的完整性标签保护（沙箱内构建直接失败；构建后把 exe 的 Low 标签提到 Medium）。
+# 原因与做法见 build-integrity.ps1 头部。
+. (Join-Path $scriptDir "build-integrity.ps1")
+
 Write-Host "==========================================" -ForegroundColor Cyan
 Write-Host "    HPF-Reader Client Auto-Build (EXE)" -ForegroundColor Cyan
 Write-Host "==========================================" -ForegroundColor Cyan
+
+# 沙箱内的会话造不出能正常启动的 exe：先在这里失败，不要白跑一遍前端构建。
+Assert-BuilderIntegrity
 
 # ★ 原生命令（pnpm / go / wails3）失败**不会**被 $ErrorActionPreference='Stop' 捕获：
 #   必须显式检查 $LASTEXITCODE。曾经的坑：前端 vue-tsc 报错 → npm run build 失败 →
@@ -111,6 +118,11 @@ try {
     # ★ 新鲜度自检：确认刚构建的 dist 主产物确实被嵌入了 exe（防止"只编译了 dist"）。
     Assert-EmbeddedAsset -ExePath (Join-Path (Get-Location) "bin/hpfreader.exe") -AssetPath $mainAsset
     Assert-EmbeddedAsset -ExePath (Join-Path (Get-Location) "client.exe") -AssetPath $mainAsset
+
+    # 带沙箱 Low 标签的 exe 启动后无权写入 %AppData%，WebView2 直接失败、不出现窗口：
+    # 交付前把两份 exe 的完整性标签提到 Medium 并校验（只改文件元数据，不改内容）。
+    Set-ArtifactIntegrityMedium -Path (Join-Path (Get-Location) "bin/hpfreader.exe") -Label "client bin/hpfreader.exe"
+    Set-ArtifactIntegrityMedium -Path (Join-Path (Get-Location) "client.exe") -Label "client client.exe"
 
     $built = Get-Item client.exe
     Write-Host "  [OK] client.exe == bin/hpfreader.exe ($($built.Length) bytes, $($built.LastWriteTime.ToString('yyyy-MM-dd HH:mm:ss')), sha256 $($clientHash.Substring(0,16))...)" -ForegroundColor Green

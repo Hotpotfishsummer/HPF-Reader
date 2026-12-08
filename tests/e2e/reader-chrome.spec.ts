@@ -46,7 +46,7 @@ async function currentCfi(page: Page): Promise<string> {
 test.describe('顶部状态栏显隐', () => {
   test('默认收起：正文吃满高度；光标靠近顶部展开，离开后折叠', async ({ page }) => {
     await page.goto('/#/reader/sample')
-    await waitForEngine(page)
+    const initialCfi = await waitForEngine(page)
 
     const view = page.getByTestId('reader-view')
     const bar = page.getByTestId('reader-toolbar')
@@ -61,33 +61,48 @@ test.describe('顶部状态栏显隐', () => {
     const foldedHost = (await host.boundingBox())!
     expect(foldedHost.y - viewBox.y).toBeLessThanOrEqual(1)
 
-    // ③ 光标靠近顶部（NEAR_TOP_PX = 64）→ 展开
+    // 先翻到第 2 页，记录当前 CFI，验证工具栏悬停显隐不会引起缩放或翻页跳动
+    await page.keyboard.press('ArrowRight')
+    await expect.poll(() => currentCfi(page), { timeout: 10_000 }).not.toBe(initialCfi)
+    const cfiBeforeHover = await currentCfi(page)
+
+    // ③ 光标靠近顶部（NEAR_TOP_PX = 64）→ 工具栏以悬浮层展开，不挤压阅读面高度、不缩放、不翻页
     await revealReaderBar(page)
     await expect(view).toHaveAttribute('data-bar', 'visible')
+    await expect(view).toHaveAttribute('data-frozen', 'false')
     const shownHost = (await host.boundingBox())!
-    expect(shownHost.y - viewBox.y).toBeGreaterThanOrEqual(40)
+    expect(Math.abs(shownHost.y - foldedHost.y)).toBeLessThanOrEqual(1)
+    expect(Math.abs(shownHost.height - foldedHost.height)).toBeLessThanOrEqual(1)
+    await page.waitForTimeout(300)
+    expect(await currentCfi(page)).toBe(cfiBeforeHover)
 
-    // ④ 光标移到正文下方 → HIDE_DELAY_MS(420) 之后自己折叠
+    // ④ 光标移到正文下方 → HIDE_DELAY_MS(420) 之后自己折叠，阅读位置与尺寸保持稳定
     await page.mouse.move(viewBox.x + viewBox.width / 2, viewBox.y + viewBox.height - 40)
     await expect(bar).toHaveCount(0, { timeout: 5_000 })
     await expect(view).toHaveAttribute('data-bar', 'hidden')
+    await expect(view).toHaveAttribute('data-frozen', 'false')
     const refolded = (await host.boundingBox())!
     expect(refolded.y - viewBox.y).toBeLessThanOrEqual(1)
+    expect(await currentCfi(page)).toBe(cfiBeforeHover)
   })
 
-  test('pin 开关：常驻后光标离开也不收，且跨重载保持', async ({ page }) => {
+  test('pin 开关：常驻后让出顶栏空间、光标离开也不收，且跨重载保持', async ({ page }) => {
     await page.goto('/#/reader/sample')
     await waitForEngine(page)
     await revealReaderBar(page)
 
     const view = page.getByTestId('reader-view')
     const bar = page.getByTestId('reader-toolbar')
+    const host = page.getByTestId('reader-host')
     const pin = page.getByTestId('toggle-pin')
 
     await expect(pin).toHaveAttribute('aria-pressed', 'false')
     await pin.click()
     await expect(pin).toHaveAttribute('aria-pressed', 'true')
     await expect(view).toHaveAttribute('data-bar-pinned', 'true')
+    const pinnedViewBox = (await view.boundingBox())!
+    const pinnedHost = (await host.boundingBox())!
+    expect(pinnedHost.y - pinnedViewBox.y).toBeGreaterThanOrEqual(40)
 
     // 光标离开顶部：常驻就是不许收
     const viewBox = (await view.boundingBox())!

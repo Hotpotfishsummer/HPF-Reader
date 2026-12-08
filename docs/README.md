@@ -103,6 +103,7 @@ flowchart TD
 - [`70-isolation-feasibility.md`](research/70-isolation-feasibility.md)：内容安全隔离可行性实测、CSP 拦截边界。
 - [`80-entity-normalization.md`](research/80-entity-normalization.md)：人名实体归一化方案（769 行，含繁简/拼音/变音/距离实测）。
 - [`85-zlib-legal-and-plugin.md`](research/85-zlib-legal-and-plugin.md)：书源合法性专项研判与 OPDS 开放获取协议规范。
+- [`90-character-graph.md`](research/90-character-graph.md)：人物关系图谱 + 随阅读进度揭示的可行性与落地方案（复用 M5 实体基建，含竞品/学术证据/DDL/成本）。
 
 ---
 

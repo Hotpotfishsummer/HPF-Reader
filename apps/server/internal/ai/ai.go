@@ -31,6 +31,14 @@ type TranslateRequest struct {
 	// Glossary 是本书已确认的译名表（术语一致性）。
 	Glossary map[string]string
 	Model    string
+	// SystemPromptOverride 非空时**整体替换** system prompt（默认是翻译指令）。
+	//
+	// 为什么留这个口子：实体抽取（M6）与翻译共享同一个 OpenAI 兼容网关，
+	// 但抽取的 system prompt 完全不是「翻译」语义（要求输出 JSON 名单）。
+	// 若为此单开接口方法，fake 实现与全部调用方都要跟着改；
+	// 加一个覆盖字段，抽取路径复用同一网关与同一流式通道，改动最小。
+	// 翻译路径永远为空，行为不变——这是「不破坏 book_translate」的保证。
+	SystemPromptOverride string
 }
 
 // Translator 是所有翻译实现的统一接口。
@@ -109,23 +117,29 @@ func orDefault(v, def string) string {
 // 术语表放在 system 前缀里只发一次：能让上游的 prefix cache 命中，显著降本。
 func BuildMessages(req TranslateRequest) []chatMessage {
 	var sys strings.Builder
-	sys.WriteString("You are a precise translation engine for an e-book reader. ")
-	sys.WriteString("Translate the user's text into ")
-	sys.WriteString(req.TargetLang)
-	sys.WriteString(". Preserve paragraph breaks and inline markup. ")
-	sys.WriteString("Output ONLY the translation, with no explanations or quotes.")
-	if req.SourceLang != "" {
-		fmt.Fprintf(&sys, " The source language is %s.", req.SourceLang)
-	}
-	if len(req.Glossary) > 0 {
-		sys.WriteString("\nUse this glossary exactly (source => target):")
-		keys := make([]string, 0, len(req.Glossary))
-		for k := range req.Glossary {
-			keys = append(keys, k)
+	if req.SystemPromptOverride != "" {
+		// 实体抽取等非翻译任务：system prompt 由调用方整体给出，
+		// 不拼「Translate into X」句式（那会把抽取任务污染成翻译任务）。
+		sys.WriteString(req.SystemPromptOverride)
+	} else {
+		sys.WriteString("You are a precise translation engine for an e-book reader. ")
+		sys.WriteString("Translate the user's text into ")
+		sys.WriteString(req.TargetLang)
+		sys.WriteString(". Preserve paragraph breaks and inline markup. ")
+		sys.WriteString("Output ONLY the translation, with no explanations or quotes.")
+		if req.SourceLang != "" {
+			fmt.Fprintf(&sys, " The source language is %s.", req.SourceLang)
 		}
-		sortStrings(keys)
-		for _, k := range keys {
-			fmt.Fprintf(&sys, "\n- %s => %s", k, req.Glossary[k])
+		if len(req.Glossary) > 0 {
+			sys.WriteString("\nUse this glossary exactly (source => target):")
+			keys := make([]string, 0, len(req.Glossary))
+			for k := range req.Glossary {
+				keys = append(keys, k)
+			}
+			sortStrings(keys)
+			for _, k := range keys {
+				fmt.Fprintf(&sys, "\n- %s => %s", k, req.Glossary[k])
+			}
 		}
 	}
 	msgs := []chatMessage{{Role: "system", Content: sys.String()}}

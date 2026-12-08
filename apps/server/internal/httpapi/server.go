@@ -183,6 +183,9 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /v1/ai/jobs/{jobId}", s.requireAuth(s.handleGetAIJob))
 	mux.HandleFunc("GET /v1/ai/jobs/{jobId}/chunks", s.requireAuth(s.handleGetAIJobChunks))
 
+	// 人物关系图谱（M6-2）：按阅读进度过滤的防剧透查询。
+	mux.HandleFunc("GET /v1/books/{bookId}/character-graph", s.requireAuth(s.handleGetCharacterGraph))
+
 	// ---- sources ----
 	mux.HandleFunc("GET /v1/sources", s.requireAuth(s.handleSourceList))
 	mux.HandleFunc("GET /v1/sources/search", s.requireAuth(s.handleSourceSearch))

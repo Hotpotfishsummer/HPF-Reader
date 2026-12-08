@@ -5,6 +5,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"path/filepath"
@@ -30,6 +31,13 @@ func init() {
 }
 
 func main() {
+	startupLogPath := setupStartupLog()
+
+	// WebView2 数据目录不可写时（最常见的原因：exe 带着沙箱的 Low 完整性标签），
+	// Wails 只会写一行日志然后 os.Exit(1)，用户看到的是"双击没反应、没有任何窗口"。
+	// 这里先把这种情况变成一个看得见、带处理办法的错误框。
+	preflightWebView2DataDir(startupLogPath)
+
 	library := NewLibraryService()
 	appService := NewAppService()
 	proxyService := NewProxyService()
@@ -51,6 +59,20 @@ func main() {
 		Name:        "HPFReader",
 		Description: "HPF-Reader 桌面客户端（Wails v3 + Vue 3 + foliate-js）",
 		Icon:        appIcon,
+		// WebView2 的用户数据目录（%AppData%/hpfreader.exe）同一时刻只允许一个实例使用：
+		// 若第二个实例去创建 controller，会直接报 800700aa（resource in use）并静默退出，
+		// 表现为"双击没反应"。单实例守卫把这种情况变成"已有窗口唤到前台 + 新实例干净退出"。
+		SingleInstance: &application.SingleInstanceOptions{
+			UniqueID: "com.github.hotpotfish.hpfreader",
+			ExitCode: 0,
+			OnSecondInstanceLaunch: func(data application.SecondInstanceData) {
+				log.Printf("[single-instance] 第二个实例启动（args=%q cwd=%q），已有窗口唤到前台", data.Args, data.WorkingDir)
+				if mainWindow != nil {
+					mainWindow.Restore()
+					mainWindow.Focus()
+				}
+			},
+		},
 		Services: []application.Service{
 			application.NewService(appService),
 			application.NewService(library),
@@ -64,6 +86,9 @@ func main() {
 		},
 		Windows: application.WindowsOptions{
 			AdditionalBrowserArgs: windowsBrowserArgs(proxyService.LocalPort(), proxyService.mitm),
+			// 与 Wails 的默认值相同（%AppData%/<exe 文件名>），显式写出来是为了让启动前置检查
+			// 和 Wails 用同一个目录，避免"检查的是 A、实际用的是 B"。
+			WebviewUserDataPath: webview2DataDir(),
 		},
 		Mac: application.MacOptions{
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
@@ -77,7 +102,7 @@ func main() {
 	browserService.attach(app)
 	downloadService.attach(app)
 
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	mainWindow = app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:     "HPF Reader",
 		Width:     1280,
 		Height:    800,
@@ -94,6 +119,59 @@ func main() {
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// 主窗口句柄：单实例回调需要它把已有窗口唤到前台。
+var mainWindow *application.WebviewWindow
+
+// startupLogWriter 先写日志文件，再尽力写 stderr。
+//
+// 不能写成 io.MultiWriter(os.Stderr, f)：双击启动的 GUI 进程没有有效的 stderr 句柄，
+// 而 MultiWriter 在第一个 writer 出错时立即返回，日志文件就一行都写不进去——
+// 恰好是这个文件最该留下现场的启动方式。
+type startupLogWriter struct {
+	file   io.Writer
+	stderr io.Writer
+}
+
+func (w startupLogWriter) Write(p []byte) (int, error) {
+	n, err := w.file.Write(p)
+	if w.stderr != nil {
+		// stderr 只是给人看的副本：写不进去不影响文件，也不能让它打断日志。
+		_, _ = w.stderr.Write(p)
+	}
+	return n, err
+}
+
+// setupStartupLog 把标准库 log 的输出同时写到数据目录下的 startup.log，
+// 并返回该文件的路径；文件日志不可用时（数据目录不可写等）返回空串，只写 stderr。
+//
+// 客户端以 windowsgui 模式编译，stdout/stderr 在双击启动时不可见；
+// 启动期失败唯一的现场证据就在这个文件里。文件超过 1MB 时从头重写，
+// 只保留最近现场（排障只看最近一次启动的失败）。
+func setupStartupLog() string {
+	dir, err := dataDir()
+	if err != nil {
+		// 数据目录不可用时保持只写 stderr，不阻塞启动。
+		return ""
+	}
+	logDir := filepath.Join(dir, "logs")
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		return ""
+	}
+	logPath := filepath.Join(logDir, "startup.log")
+	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return ""
+	}
+	if st, err := f.Stat(); err == nil && st.Size() > 1<<20 {
+		_ = f.Close()
+		if f, err = os.OpenFile(logPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644); err != nil {
+			return ""
+		}
+	}
+	log.SetOutput(startupLogWriter{file: f, stderr: os.Stderr})
+	return logPath
 }
 
 // windowsBrowserArgs 构造 WebView2 的 Chromium 参数。

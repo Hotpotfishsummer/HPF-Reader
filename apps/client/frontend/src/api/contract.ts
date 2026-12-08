@@ -64,6 +64,28 @@ export type GlossaryTerm = components['schemas']['GlossaryTerm']
 export type GlossarySource = GlossaryTerm['source']
 export type GlossaryPutRequest = components['schemas']['GlossaryPutRequest']
 
+// ---- 人物关系图谱（M6）----
+//
+// 类型直接来自生成的 schema.d.ts（契约已收录进 api/openapi.yaml）。
+//
+// 三条必须记住的语义：
+//
+// 1. **防剧透是硬语义**：请求必须传 `maxChapter` = 读者当前读到的章节序号，
+//    服务端只返回 `firstChapter <= maxChapter` 的节点与边。
+//    客户端**不得**传全书总章数——那等于主动剧透后期才出场的人物与反转关系。
+//
+// 2. **空图谱是合法状态**（nodes: []），不是 404：表示该书还没跑过
+//    `entity_normalize` 后台任务。UI 应据此引导用户先触发抽取，而不是报错。
+//
+// 3. **边的置信度分级**：≥0.85 高置信（实线），0.5–0.85 推测（虚线），
+//    <0.5 仅共现（默认不展示，可在「可能相关」区列出）。
+//    `source='user'` 的边是用户手工确认的，重跑不得覆盖。
+export type CharacterGraph = components['schemas']['CharacterGraph']
+export type CharacterGraphNode = components['schemas']['CharacterGraphNode']
+export type CharacterGraphEdge = components['schemas']['CharacterGraphEdge']
+export type CharacterGraphRelType = CharacterGraphEdge['relType']
+export type CharacterGraphSource = CharacterGraphEdge['source']
+
 /**
  * 术语来源的优先级数值（越小越优先）。
  * 用于 UI 判断「这条会不会被自动流水线覆盖」，以及展示排序。

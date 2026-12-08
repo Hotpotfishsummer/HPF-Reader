@@ -1347,6 +1347,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/books/{bookId}/character-graph": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取人物关系图谱（随阅读进度揭示）
+         * @description 返回一本书的人物关系图谱（节点 = 人物实体，边 = 关系）。
+         *
+         *     **防剧透是本接口的核心语义**：`maxChapter` 是读者当前读到的章节序号，
+         *     服务端只返回 `first_chapter <= maxChapter` 的节点与边——后期才出场的人物、
+         *     后期才揭示的关系（如反转）天然不会被提前返回。客户端必须传当前进度，
+         *     不得传全书总章数（那等于主动剧透）。
+         *
+         *     数据来源：`entity_normalize` 后台任务（LLM 按章抽取人名 → 确定性聚类 →
+         *     用户修正重放）产出实体与 mention，共现计算（零 LLM）产出 `cooccur` 弱边。
+         *     若该书尚未运行过实体抽取，返回空图谱（`nodes: []`），客户端据此引导用户
+         *     先触发 `POST /v1/ai/jobs`（kind=`entity_normalize`）。
+         *
+         *     边的 `confidence` 分级：≥0.85 高置信（实线），0.5–0.85 推测（虚线），
+         *     <0.5 仅共现（默认不展示，客户端可在「可能相关」区列出）。
+         */
+        get: {
+            parameters: {
+                query: {
+                    /**
+                     * @description 读者当前读到的章节序号（从 0 开始，与 booktext 的 Chapter.Index 一致）。
+                     *     只返回该章及之前已揭示的节点与边。**必填**：缺省即无法判定防剧透边界。
+                     */
+                    maxChapter: number;
+                };
+                header?: never;
+                path: {
+                    bookId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK（可能是空图谱） */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CharacterGraph"];
+                    };
+                };
+                /** @description bookId 非 UUID，或缺少 maxChapter */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1393,6 +1464,67 @@ export interface components {
             terms?: components["schemas"]["GlossaryTerm"][];
             /** @description 要删除的归一 key。与 terms 合并成一个请求，避免「先删后写」之间出现空窗。 */
             removeKeys?: string[];
+        };
+        /** @description 人物关系图谱的节点（一个人物实体）。 */
+        CharacterGraphNode: {
+            /** Format: uuid */
+            id: string;
+            /** @description 展示名（归一化后的主写法） */
+            canonical: string;
+            /** @enum {string} */
+            kind: "person" | "place" | "org" | "term";
+            /** @description 出场章数（用于节点大小/排序） */
+            chapterCount: number;
+            /** @description 首次出场章节序号（防剧透过滤的依据） */
+            firstChapter: number;
+            /** @description 该人物的其它写法（别名/尊称/译名） */
+            aliases?: string[];
+        };
+        /** @description 人物关系图谱的边（两个实体间的一种关系）。 */
+        CharacterGraphEdge: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description 起点实体 id
+             */
+            from: string;
+            /**
+             * Format: uuid
+             * @description 终点实体 id
+             */
+            to: string;
+            /**
+             * @description 关系类型。`cooccur` 是零 LLM 的共现弱边（同章/同段出现），
+             *     其余是 LLM 抽取的语义关系（二期）。一期只会有 `cooccur`。
+             * @enum {string}
+             */
+            relType: "cooccur" | "kinship" | "romantic" | "ally" | "rival" | "superior" | "other";
+            /** @description 展示文案（如「父女」「师徒」），共现边为空 */
+            relLabel?: string | null;
+            /** @description 置信度。≥0.85 高置信，0.5–0.85 推测，<0.5 仅共现。 */
+            confidence: number;
+            /** @description 该关系首次可知的章节序号（防剧透过滤的依据） */
+            firstChapter: number;
+            /** @description 证据片段（可跳原文的坐标或引文） */
+            evidence?: string | null;
+            /**
+             * @description 边的来源。`user` 是用户手工确认，重跑不得覆盖。
+             * @enum {string}
+             */
+            source: "cooccur" | "llm" | "user";
+        };
+        /**
+         * @description 一本书的人物关系图谱（已按 maxChapter 做防剧透过滤）。
+         *     尚未运行实体抽取时 nodes 为空数组（不是 404——空图谱是合法状态）。
+         */
+        CharacterGraph: {
+            /** Format: uuid */
+            bookId: string;
+            /** @description 本次过滤所用的进度章节（回显） */
+            maxChapter: number;
+            nodes: components["schemas"]["CharacterGraphNode"][];
+            edges: components["schemas"]["CharacterGraphEdge"][];
         };
         /**
          * @description 两个字段都可选，因此空 body 是合法请求。

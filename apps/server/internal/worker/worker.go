@@ -196,8 +196,19 @@ func (w *Worker) process(ctx context.Context, job store.AIJob) {
 		var res normalizeResult
 		res, err = w.runEntityNormalize(ctx, job)
 		result = res
-		if errors.Is(err, errNotImplemented) {
-			status, err = "failed", errNotImplemented
+		prog = chunkFraction(res.DoneChunks, res.TotalChunks)
+		switch {
+		case errors.Is(err, errJobPaused):
+			// 配额耗尽：暂停而不是失败，已完成块全部保留，下个周期可续跑。
+			status = "paused"
+			err = nil
+		case errors.Is(err, errJobCanceled):
+			status = "canceled"
+			err = nil
+		case errors.Is(err, context.Canceled):
+			// 进程关闭：任务保持 running，重启后会被 ClaimAIJob 重新捞起。
+			log.Info("worker shutting down; leaving job running for resume")
+			return
 		}
 	case "summarize":
 		var res summarizeResult

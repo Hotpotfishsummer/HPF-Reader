@@ -246,3 +246,39 @@ func TestNormalizeEmptyInput(t *testing.T) {
 		}
 	}
 }
+
+// TestClusterAmbiguousSurnameDoesNotMergeFamily 锁定家族共有姓氏护栏：
+// "Mr. Bennet"（去尊称后 bennet）同时是 "Elizabeth Bennet" 与 "Jane Bennet" 的子串，
+// 绝不能通过并查集把一家人传递合并成同一个实体。
+func TestClusterAmbiguousSurnameDoesNotMergeFamily(t *testing.T) {
+	gs := Cluster([]Form{
+		{Surface: "Elizabeth Bennet", Count: 20},
+		{Surface: "Jane Bennet", Count: 15},
+		{Surface: "Mr. Bennet", Count: 10},
+	})
+	if len(gs) != 3 {
+		t.Fatalf("共有姓氏不应把不同家人合并成一组，实际 %d 组: %+v", len(gs), gs)
+	}
+}
+
+// TestClusterHanContiguousSubstringMergesUniqueAndGuardsAmbiguous 锁定中文连续子串合并与歧义护栏：
+// 唯一对应时（「安娜塔希娅」⊇「安娜塔希」）应合并；
+// 同时对应多个长名时（「安娜」vs「安娜塔希娅」「安娜贝尔」）不应误合并。
+func TestClusterHanContiguousSubstringMergesUniqueAndGuardsAmbiguous(t *testing.T) {
+	gs1 := Cluster([]Form{
+		{Surface: "安娜塔希娅", Count: 50},
+		{Surface: "安娜塔希", Count: 4},
+	})
+	if len(gs1) != 1 || gs1[0].Canonical != "安娜塔希娅" {
+		t.Fatalf("唯一中文子串应合并为安娜塔希娅，实际: %+v", gs1)
+	}
+
+	gs2 := Cluster([]Form{
+		{Surface: "安娜塔希娅", Count: 50},
+		{Surface: "安娜贝尔", Count: 20},
+		{Surface: "安娜", Count: 10},
+	})
+	if len(gs2) != 3 {
+		t.Fatalf("歧义中文简称不应合并，实际 %d 组: %+v", len(gs2), gs2)
+	}
+}

@@ -4,9 +4,10 @@ import { useI18n } from 'vue-i18n'
 import type { AnnotationItem } from '../annotationStore'
 import type { FoliateEngine } from '../useFoliateEngine'
 import ReaderSearchPanel from './ReaderSearchPanel.vue'
-import { Bookmark, Pencil, StickyNote, X } from 'lucide-vue-next'
+import CharacterGraphPanel from '../../features/graph/components/CharacterGraphPanel.vue'
+import { Bookmark, Network, Pencil, StickyNote, X } from 'lucide-vue-next'
 
-export type DrawerTab = 'toc' | 'annotations' | 'bookmarks' | 'search'
+export type DrawerTab = 'toc' | 'annotations' | 'bookmarks' | 'search' | 'graph'
 
 const props = defineProps<{
   tab: DrawerTab
@@ -16,6 +17,10 @@ const props = defineProps<{
   bookTitle: string
   compact?: boolean
   showClose?: boolean
+  /** 当前书 id（人物图谱等按书面板用）。 */
+  bookId?: string
+  /** 当前阅读章节序号（lastLocation.index），图谱按它做防剧透过滤。 */
+  currentChapterIndex?: number
 }>()
 
 const emit = defineEmits<{
@@ -161,6 +166,17 @@ async function copyMarkdownExport(): Promise<void> {
           @click="emit('update:tab', 'search')"
         >
           {{ t('reader.search') }}
+        </button>
+
+        <button
+          type="button"
+          data-testid="drawer-tab-graph"
+          class="flex shrink-0 items-center gap-1 rounded px-2.5 py-1 transition"
+          :class="props.tab === 'graph' ? 'bg-[var(--color-accent)] text-white shadow-sm' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]'"
+          @click="emit('update:tab', 'graph')"
+        >
+          <Network aria-hidden="true" class="h-3 w-3" />
+          <span>{{ t('reader.graph') }}</span>
         </button>
       </div>
 
@@ -360,6 +376,14 @@ async function copyMarkdownExport(): Promise<void> {
         :compact="props.compact"
         @jump="(cfi) => emit('jumpCfi', cfi)"
         @close="emit('update:tab', 'toc')"
+      />
+    </div>
+
+    <!-- 5. 人物关系图谱视图（随阅读进度揭示，防剧透） -->
+    <div v-else-if="props.tab === 'graph'" class="flex-1 overflow-hidden">
+      <CharacterGraphPanel
+        :book-id="props.bookId ?? ''"
+        :current-chapter-index="props.currentChapterIndex ?? 0"
       />
     </div>
   </div>

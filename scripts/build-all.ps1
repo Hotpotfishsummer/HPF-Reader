@@ -22,6 +22,10 @@ if (Test-Path $envScript) {
     . $envScript
 }
 
+# 构建产物的完整性标签保护（沙箱内构建直接失败；构建后把 exe 的 Low 标签提到 Medium）。
+# 原因与做法见 build-integrity.ps1 头部。
+. (Join-Path $scriptDir "build-integrity.ps1")
+
 # ★ 原生命令（pnpm / go / wails3）失败**不会**被 $ErrorActionPreference='Stop' 捕获：
 #   必须显式检查 $LASTEXITCODE。否则前端构建失败时脚本照样继续，把**旧 dist** 打进新 exe
 #   （二进制时间戳是新的、代码是旧的）。这类"假成功"必须从脚本层面堵死。
@@ -76,6 +80,9 @@ Write-Host "    HPF-Reader Full Build & Verification" -ForegroundColor Cyan
 Write-Host "    $($startedAt.ToString('yyyy-MM-dd HH:mm:ss'))  (tests: $(if ($SkipTests) {'skipped'} else {'on'}))" -ForegroundColor Cyan
 Write-Host "==========================================" -ForegroundColor Cyan
 
+# 沙箱内的会话造不出能正常启动的 exe：先在这里失败，不要白跑一遍前端构建和测试。
+Assert-BuilderIntegrity
+
 # ---------------------------------------------------------------
 # [1/3] 前端：从源码全新重建 dist
 # ---------------------------------------------------------------
@@ -120,6 +127,10 @@ try {
     Invoke-Checked -Label "go build migrate.exe" -Command { go build -trimpath -o bin/migrate.exe ./cmd/migrate }
     Assert-Artifact -Path (Join-Path (Get-Location) "bin/api.exe") -Label "server bin/api.exe"
     Assert-Artifact -Path (Join-Path (Get-Location) "bin/migrate.exe") -Label "server bin/migrate.exe"
+    # 带沙箱 Low 标签的 exe 启动后无权写入 %AppData%（日志、数据都写不了）：
+    # 交付前把完整性标签提到 Medium 并校验（只改文件元数据，不改内容）。
+    Set-ArtifactIntegrityMedium -Path (Join-Path (Get-Location) "bin/api.exe") -Label "server bin/api.exe"
+    Set-ArtifactIntegrityMedium -Path (Join-Path (Get-Location) "bin/migrate.exe") -Label "server bin/migrate.exe"
 } finally {
     Pop-Location
 }
@@ -155,6 +166,9 @@ try {
     # ★ 新鲜度自检：确认刚构建的 dist 主产物确实被嵌入了 exe（防止"只编译了 dist"）。
     Assert-EmbeddedAsset -ExePath (Join-Path (Get-Location) "bin/hpfreader.exe") -AssetPath $mainAsset
     Assert-EmbeddedAsset -ExePath (Join-Path (Get-Location) "client.exe") -AssetPath $mainAsset
+    # 同上：带 Low 标签的 exe 启动后 WebView2 建不了数据目录、不出现窗口。
+    Set-ArtifactIntegrityMedium -Path (Join-Path (Get-Location) "bin/hpfreader.exe") -Label "client bin/hpfreader.exe"
+    Set-ArtifactIntegrityMedium -Path (Join-Path (Get-Location) "client.exe") -Label "client client.exe"
     Write-Host "  [OK] client.exe == bin/hpfreader.exe" -ForegroundColor Green
 } finally {
     Remove-Item wails_windows_amd64.syso -ErrorAction SilentlyContinue
