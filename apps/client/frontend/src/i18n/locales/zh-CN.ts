@@ -233,6 +233,11 @@ export default {
     graphNotAvailable: '暂无法加载人物图谱（可能本书尚未同步到云端，或服务端尚未更新）。',
     graphShowAll: '查看全书',
     graphSpoilerFree: '仅看已读',
+    graphExpand: '放大查看',
+    graphCollapse: '收起大图',
+    graphCoreOnly: '精简核心',
+    graphAllNodes: '全部节点',
+    graphSummary: '{nodes} 人物 · {edges} 关系',
   },
   settings: {
     title: '设置',

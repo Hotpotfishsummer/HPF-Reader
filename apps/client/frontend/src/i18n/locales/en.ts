@@ -233,6 +233,11 @@ export default {
     graphNotAvailable: 'Character graph unavailable (book not synced to cloud or server not yet updated).',
     graphShowAll: 'Show all',
     graphSpoilerFree: 'Read only',
+    graphExpand: 'Expand view',
+    graphCollapse: 'Exit expanded view',
+    graphCoreOnly: 'Core only',
+    graphAllNodes: 'Show all',
+    graphSummary: '{nodes} chars · {edges} edges',
   },
   settings: {
     title: 'Settings',

@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { Maximize2, Minimize2 } from 'lucide-vue-next'
 import {
   VNetworkGraph,
   type Edges,
@@ -43,6 +44,17 @@ const props = defineProps<{
 const { t } = useI18n()
 
 const showAllChapters = ref(false)
+const coreOnly = ref(true)
+const expanded = ref(false)
+
+function handleKeydown(e: KeyboardEvent): void {
+  if (e.key === 'Escape' && expanded.value) {
+    expanded.value = false
+  }
+}
+onMounted(() => window.addEventListener('keydown', handleKeydown))
+onBeforeUnmount(() => window.removeEventListener('keydown', handleKeydown))
+
 const effectiveMaxChapter = computed(() =>
   showAllChapters.value ? 9999 : props.currentChapterIndex,
 )
@@ -64,9 +76,73 @@ watch(
   { immediate: true },
 )
 
+/**
+ * 展示层智能降噪（默认 coreOnly = true）：
+ * 书里常有 50+ 龙套与上千条同章共现边，全量画在图上会糊成灰色毛线球。
+ * 核心模式默认保留 Top 24 主要人物 + 非 cooccur 语义边 + 每人 Top 3 强共现边，
+ * 既看清主线关系网，也可随时切回「全部节点」。
+ */
+const displayNodes = computed<CharacterGraphNode[]>(() => {
+  const all = graph.nodes.value
+  if (!coreOnly.value || all.length <= 16) return all
+
+  const semanticIds = new Set<string>()
+  for (const e of graph.edges.value) {
+    if (e.relType !== 'cooccur') {
+      semanticIds.add(e.from)
+      semanticIds.add(e.to)
+    }
+  }
+  const ranked = all
+    .slice()
+    .sort((a, b) => b.chapterCount - a.chapterCount || a.canonical.localeCompare(b.canonical))
+  const limit = expanded.value ? 32 : 20
+  const picked = new Set<string>(semanticIds)
+  for (const n of ranked) {
+    if (picked.size >= limit) break
+    if (n.chapterCount >= 2 || picked.size < 10) {
+      picked.add(n.id)
+    }
+  }
+  return all.filter((n) => picked.has(n.id))
+})
+
+const displayEdges = computed<CharacterGraphEdge[]>(() => {
+  const nodeIds = new Set(displayNodes.value.map((n) => n.id))
+  const inScope = graph.edges.value.filter((e) => nodeIds.has(e.from) && nodeIds.has(e.to))
+  if (!coreOnly.value || inScope.length <= 60) return inScope
+
+  const kept = new Map<string, CharacterGraphEdge>()
+  const cooccurList: CharacterGraphEdge[] = []
+  for (const e of inScope) {
+    if (e.relType !== 'cooccur') {
+      kept.set(e.id, e)
+    } else {
+      cooccurList.push(e)
+    }
+  }
+  // 共现边按置信度降序，每个节点最多保留前 3 条强共现边，总上限 55 条。
+  cooccurList.sort((a, b) => b.confidence - a.confidence)
+  const degree = new Map<string, number>()
+  const maxPerNode = expanded.value ? 4 : 3
+  const maxTotal = expanded.value ? 80 : 48
+  let coCount = 0
+  for (const e of cooccurList) {
+    if (coCount >= maxTotal) break
+    const da = degree.get(e.from) ?? 0
+    const db = degree.get(e.to) ?? 0
+    if (da >= maxPerNode && db >= maxPerNode) continue
+    kept.set(e.id, e)
+    degree.set(e.from, da + 1)
+    degree.set(e.to, db + 1)
+    coCount++
+  }
+  return Array.from(kept.values())
+})
+
 const maxChapterCount = computed(() => {
   let max = 1
-  for (const n of graph.nodes.value) {
+  for (const n of displayNodes.value) {
     if (n.chapterCount > max) max = n.chapterCount
   }
   return max
@@ -81,7 +157,7 @@ function calcNodeRadius(chapterCount: number, maxCount: number): number {
 const vngNodes = computed<Nodes>(() => {
   const out: Nodes = {}
   const max = maxChapterCount.value
-  for (const n of graph.nodes.value) {
+  for (const n of displayNodes.value) {
     out[n.id] = {
       name: n.canonical,
       chapterCount: n.chapterCount,
@@ -95,7 +171,7 @@ const vngNodes = computed<Nodes>(() => {
 /** v-network-graph 的 edges：Record<id, {source, target, ...}>。 */
 const vngEdges = computed<Edges>(() => {
   const out: Edges = {}
-  for (const e of graph.edges.value) {
+  for (const e of displayEdges.value) {
     out[e.id] = {
       id: e.id,
       source: e.from,
@@ -119,16 +195,16 @@ const layoutHandler = new ForceLayout({
   ) =>
     d3
       .forceSimulation(nodes)
-      .force('charge', d3Force.forceManyBody().strength(-260))
+      .force('charge', d3Force.forceManyBody().strength(-360))
       .force(
         'link',
         d3Force
           .forceLink<ForceNodeDatum, ForceEdgeDatum>(edges)
           .id((d) => d.id)
-          .distance(110),
+          .distance(135),
       )
       .force('center', d3Force.forceCenter())
-      .force('collide', d3Force.forceCollide(34)),
+      .force('collide', d3Force.forceCollide(38)),
 })
 
 const hoveredNodeId = ref<string | null>(null)
@@ -174,14 +250,15 @@ const configs = reactive<UserConfigs>({
       width: (edge) => {
         const e = edge as { source: string; target: string; id?: string; confidence?: number }
         if (isIncidentToHovered(e)) return 2.5
-        return 1 + (e.confidence ?? 0.3) * 1.4
+        return 0.8 + (e.confidence ?? 0.3) * 1.2
       },
-      color: (edge) =>
-        isIncidentToHovered(edge as { source: string; target: string; id?: string })
-          ? 'var(--color-accent)'
-          : 'var(--color-border-subtle)',
-      // ★ 共现边 = 虚线（语义权重低于明确关系）。
-      dasharray: (edge) => ((edge as { dashed?: boolean }).dashed ? '4 3' : '0'),
+      color: (edge) => {
+        const e = edge as { source: string; target: string; id?: string; dashed?: boolean }
+        if (isIncidentToHovered(e)) return 'var(--color-accent)'
+        return e.dashed ? 'rgba(148, 163, 184, 0.35)' : 'var(--color-border-subtle)'
+      },
+      // ★ 共现边 = 稀疏虚线（不抢主视觉）。
+      dasharray: (edge) => ((edge as { dashed?: boolean }).dashed ? '3 4' : '0'),
     },
     hover: { color: 'var(--color-accent)', width: 2.5 },
     selectable: true,
@@ -276,41 +353,79 @@ const isEmpty = computed(
 </script>
 
 <template>
-  <div data-testid="character-graph-panel" class="flex h-full flex-col">
-    <!-- 顶部：当前进度（防剧透提示） + 查看全书切换 + 生成/重分析入口 -->
-    <div class="mb-2 flex shrink-0 items-center justify-between gap-2 text-[11px] text-[var(--color-text-tertiary)]">
-      <span data-testid="graph-progress" class="truncate">
-        {{
-          showAllChapters
-            ? t('reader.graphShowAll')
-            : t('reader.graphProgress', { n: graph.maxChapter.value + 1 })
-        }}
-      </span>
-      <div class="flex shrink-0 items-center gap-1.5">
-        <button
-          v-if="props.bookId !== ''"
-          type="button"
-          data-testid="graph-toggle-all"
-          class="rounded border border-[var(--color-border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]"
-          @click="showAllChapters = !showAllChapters"
-        >
-          {{ showAllChapters ? t('reader.graphSpoilerFree') : t('reader.graphShowAll') }}
-        </button>
-        <span v-if="graph.generating.value">
-          {{ t('reader.graphGenerating', { n: graph.generateProgress.value }) }}
-        </span>
-        <span v-else-if="graph.loading.value">{{ t('ai.loading') }}</span>
-        <button
-          v-else-if="graph.nodes.value.length > 0"
-          type="button"
-          data-testid="graph-regenerate"
-          class="rounded border border-[var(--color-border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]"
-          @click="graph.generate()"
-        >
-          {{ t('reader.graphRegenerate') }}
-        </button>
+  <Teleport to="body" :disabled="!expanded">
+    <div
+      v-if="expanded"
+      class="fixed inset-0 z-40 bg-black/50 backdrop-blur-[1px]"
+      @click="expanded = false"
+    />
+    <div
+      data-testid="character-graph-panel"
+      :class="
+        expanded
+          ? 'fixed inset-4 z-50 flex flex-col rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-base)] p-4 shadow-2xl'
+          : 'flex h-full flex-col'
+      "
+    >
+      <!-- 顶部：当前进度 + 精简/全书/放大控制 -->
+      <div class="mb-2 flex shrink-0 flex-wrap items-center justify-between gap-1.5 text-[11px] text-[var(--color-text-tertiary)]">
+        <div class="flex min-w-0 items-center gap-2">
+          <span data-testid="graph-progress" class="truncate">
+            {{
+              showAllChapters
+                ? t('reader.graphShowAll')
+                : t('reader.graphProgress', { n: graph.maxChapter.value + 1 })
+            }}
+          </span>
+          <span v-if="displayNodes.length > 0" class="shrink-0 text-[10px] opacity-80">
+            {{ t('reader.graphSummary', { nodes: displayNodes.length, edges: displayEdges.length }) }}
+          </span>
+        </div>
+        <div class="flex shrink-0 items-center gap-1">
+          <button
+            v-if="graph.nodes.value.length > 16"
+            type="button"
+            data-testid="graph-toggle-core"
+            class="rounded border border-[var(--color-border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]"
+            @click="coreOnly = !coreOnly"
+          >
+            {{ coreOnly ? t('reader.graphAllNodes') : t('reader.graphCoreOnly') }}
+          </button>
+          <button
+            v-if="props.bookId !== ''"
+            type="button"
+            data-testid="graph-toggle-all"
+            class="rounded border border-[var(--color-border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]"
+            @click="showAllChapters = !showAllChapters"
+          >
+            {{ showAllChapters ? t('reader.graphSpoilerFree') : t('reader.graphShowAll') }}
+          </button>
+          <span v-if="graph.generating.value">
+            {{ t('reader.graphGenerating', { n: graph.generateProgress.value }) }}
+          </span>
+          <span v-else-if="graph.loading.value">{{ t('ai.loading') }}</span>
+          <button
+            v-else-if="graph.nodes.value.length > 0"
+            type="button"
+            data-testid="graph-regenerate"
+            class="rounded border border-[var(--color-border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]"
+            @click="graph.generate()"
+          >
+            {{ t('reader.graphRegenerate') }}
+          </button>
+          <button
+            type="button"
+            data-testid="graph-toggle-expand"
+            :aria-label="expanded ? t('reader.graphCollapse') : t('reader.graphExpand')"
+            :title="expanded ? t('reader.graphCollapse') : t('reader.graphExpand')"
+            class="rounded border border-[var(--color-border-subtle)] p-1 text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]"
+            @click="expanded = !expanded"
+          >
+            <Minimize2 v-if="expanded" aria-hidden="true" class="h-3.5 w-3.5" />
+            <Maximize2 v-else aria-hidden="true" class="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
-    </div>
 
     <p
       v-if="props.bookId === '' || graph.notFound.value"
@@ -458,5 +573,6 @@ const isEmpty = computed(
         </button>
       </div>
     </div>
-  </div>
+    </div>
+  </Teleport>
 </template>
