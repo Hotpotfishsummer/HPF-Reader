@@ -42,18 +42,24 @@ const props = defineProps<{
 
 const { t } = useI18n()
 
-const graph = useCharacterGraph(
-  () => props.bookId,
-  () => props.currentChapterIndex,
+const showAllChapters = ref(false)
+const effectiveMaxChapter = computed(() =>
+  showAllChapters.value ? 9999 : props.currentChapterIndex,
 )
 
-// 首次挂载与切换书/章节跳变时拉取。
+const graph = useCharacterGraph(
+  () => props.bookId,
+  () => effectiveMaxChapter.value,
+)
+
+// 首次挂载、切换书或阅读章节推进时重新拉取。
 watch(
-  () => [props.bookId, props.currentChapterIndex] as const,
+  () => [props.bookId, effectiveMaxChapter.value] as const,
   (curr, prev) => {
     const id = curr[0]
     const prevId = prev?.[0]
-    if (id !== '' && (id !== prevId || !graph.loaded.value)) void graph.reload()
+    const chChanged = curr[1] !== prev?.[1]
+    if (id !== '' && (id !== prevId || chChanged || !graph.loaded.value)) void graph.reload()
   },
   { immediate: true },
 )
@@ -271,12 +277,25 @@ const isEmpty = computed(
 
 <template>
   <div data-testid="character-graph-panel" class="flex h-full flex-col">
-    <!-- 顶部：当前进度（防剧透提示） + 生成/重分析入口 -->
+    <!-- 顶部：当前进度（防剧透提示） + 查看全书切换 + 生成/重分析入口 -->
     <div class="mb-2 flex shrink-0 items-center justify-between gap-2 text-[11px] text-[var(--color-text-tertiary)]">
       <span data-testid="graph-progress" class="truncate">
-        {{ t('reader.graphProgress', { n: graph.maxChapter.value + 1 }) }}
+        {{
+          showAllChapters
+            ? t('reader.graphShowAll')
+            : t('reader.graphProgress', { n: graph.maxChapter.value + 1 })
+        }}
       </span>
       <div class="flex shrink-0 items-center gap-1.5">
+        <button
+          v-if="props.bookId !== ''"
+          type="button"
+          data-testid="graph-toggle-all"
+          class="rounded border border-[var(--color-border-subtle)] px-1.5 py-0.5 text-[10px] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]"
+          @click="showAllChapters = !showAllChapters"
+        >
+          {{ showAllChapters ? t('reader.graphSpoilerFree') : t('reader.graphShowAll') }}
+        </button>
         <span v-if="graph.generating.value">
           {{ t('reader.graphGenerating', { n: graph.generateProgress.value }) }}
         </span>

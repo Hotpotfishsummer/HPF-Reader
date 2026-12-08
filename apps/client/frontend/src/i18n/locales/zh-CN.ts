@@ -231,6 +231,8 @@ export default {
     graphRegenerate: '重新分析',
     graphGenerating: '分析中 ({n}%)…',
     graphNotAvailable: '暂无法加载人物图谱（可能本书尚未同步到云端，或服务端尚未更新）。',
+    graphShowAll: '查看全书',
+    graphSpoilerFree: '仅看已读',
   },
   settings: {
     title: '设置',

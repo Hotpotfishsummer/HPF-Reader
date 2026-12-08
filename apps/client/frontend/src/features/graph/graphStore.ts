@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, type Ref } from 'vue'
+import { computed, getCurrentScope, onScopeDispose, ref, shallowRef, type Ref } from 'vue'
 import { ApiError } from '../../api/client'
 import { getSyncRuntime } from '../sync/runtime'
 import type {
@@ -82,6 +82,7 @@ export interface GraphStoreState {
 
 interface AiJobDTO {
   id: string
+  kind?: string
   status: 'queued' | 'running' | 'succeeded' | 'failed' | 'canceled' | 'paused'
   progress?: number
   error?: string | null
@@ -109,6 +110,76 @@ export function useCharacterGraph(
   const nodes = computed(() => filtered.value.nodes)
   const edges = computed(() => filtered.value.edges)
 
+  let disposed = false
+  let activeJobId: string | null = null
+  if (getCurrentScope()) {
+    onScopeDispose(() => {
+      disposed = true
+      activeJobId = null
+    })
+  }
+
+  async function pollJob(id: string, jobId: string): Promise<void> {
+    if (activeJobId === jobId) return
+    activeJobId = jobId
+    generating.value = true
+    error.value = ''
+    try {
+      const client = getSyncRuntime().client
+      let consecutiveErrors = 0
+      // 最多轮询 60 分钟（1800 × 2s），避免长书思考模型未跑完前端就提前中断。
+      for (let i = 0; i < 1800; i++) {
+        if (disposed || activeJobId !== jobId || bookId() !== id) return
+        try {
+          const cur = await client.request<AiJobDTO>('/v1/ai/jobs/' + encodeURIComponent(jobId))
+          consecutiveErrors = 0
+          generateProgress.value = Math.round((cur.progress ?? 0) * 100)
+          if (cur.status === 'succeeded') {
+            await reload()
+            return
+          }
+          if (cur.status === 'failed' || cur.status === 'canceled' || cur.status === 'paused') {
+            throw new Error(cur.error || `Job ${cur.status}`)
+          }
+        } catch (err) {
+          if (err instanceof ApiError && err.status === 404) {
+            notFound.value = true
+            return
+          }
+          // 若明确拿到任务失败/取消错误，立即抛出；瞬时网络抖动允许最多连续重试 5 次。
+          if (err instanceof Error && err.message.startsWith('Job ')) throw err
+          consecutiveErrors++
+          if (consecutiveErrors >= 5) throw err
+        }
+        await new Promise((r) => setTimeout(r, 2000))
+      }
+    } catch (err) {
+      error.value = err instanceof Error ? err.message : String(err)
+    } finally {
+      if (activeJobId === jobId) {
+        activeJobId = null
+        generating.value = false
+      }
+    }
+  }
+
+  async function findActiveJob(id: string): Promise<AiJobDTO | null> {
+    try {
+      const client = getSyncRuntime().client
+      const jobs = await client.request<AiJobDTO[]>(
+        '/v1/ai/jobs?bookId=' + encodeURIComponent(id) + '&limit=10',
+      )
+      if (!Array.isArray(jobs)) return null
+      return (
+        jobs.find(
+          (j) => j.kind === 'entity_normalize' && (j.status === 'queued' || j.status === 'running'),
+        ) ?? null
+      )
+    } catch {
+      return null
+    }
+  }
+
   async function reload(): Promise<void> {
     const id = bookId()
     if (id === '') return
@@ -129,6 +200,13 @@ export function useCharacterGraph(
         edges: Array.isArray(res?.edges) ? res.edges : [],
       }
       loaded.value = true
+      if (!generating.value) {
+        const running = await findActiveJob(id)
+        if (running && !disposed && bookId() === id) {
+          generateProgress.value = Math.round((running.progress ?? 0) * 100)
+          void pollJob(id, running.id)
+        }
+      }
     } catch (err) {
       raw.value = null
       if (err instanceof ApiError && err.status === 404) {
@@ -149,31 +227,27 @@ export function useCharacterGraph(
     error.value = ''
     notFound.value = false
     try {
+      const existing = await findActiveJob(id)
+      if (existing) {
+        generateProgress.value = Math.round((existing.progress ?? 0) * 100)
+        generating.value = false
+        await pollJob(id, existing.id)
+        return
+      }
       const client = getSyncRuntime().client
       const job = await client.request<AiJobDTO>('/v1/ai/jobs', {
         method: 'POST',
         body: JSON.stringify({ kind: 'entity_normalize', bookId: id }),
       })
-      for (let i = 0; i < 150; i++) {
-        if (!generating.value || bookId() !== id) return
-        if (job.status === 'succeeded') break
-        await new Promise((r) => setTimeout(r, 2000))
-        const cur = await client.request<AiJobDTO>('/v1/ai/jobs/' + encodeURIComponent(job.id))
-        generateProgress.value = Math.round((cur.progress ?? 0) * 100)
-        if (cur.status === 'succeeded') break
-        if (cur.status === 'failed' || cur.status === 'canceled' || cur.status === 'paused') {
-          throw new Error(cur.error || `Job ${cur.status}`)
-        }
-      }
-      await reload()
+      generating.value = false
+      await pollJob(id, job.id)
     } catch (err) {
+      generating.value = false
       if (err instanceof ApiError && err.status === 404) {
         notFound.value = true
       } else {
         error.value = err instanceof Error ? err.message : String(err)
       }
-    } finally {
-      generating.value = false
     }
   }
 

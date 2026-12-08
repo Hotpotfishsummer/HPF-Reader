@@ -231,6 +231,8 @@ export default {
     graphRegenerate: 'Re-analyze',
     graphGenerating: 'Analyzing ({n}%)…',
     graphNotAvailable: 'Character graph unavailable (book not synced to cloud or server not yet updated).',
+    graphShowAll: 'Show all',
+    graphSpoilerFree: 'Read only',
   },
   settings: {
     title: 'Settings',
