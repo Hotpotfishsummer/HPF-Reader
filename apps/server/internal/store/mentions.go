@@ -58,11 +58,14 @@ func (s *Store) ReplaceMentions(ctx context.Context, bookID string, ms []Mention
 		// SendBatch 在单个往返里执行全部 INSERT：一本书的 mention 可能上千条，
 		// 逐条走网络会让「重跑重建」从秒级变成分钟级。
 		br := tx.SendBatch(ctx, batch)
-		defer func() { _ = br.Close() }()
 		for range ms {
 			if _, err := br.Exec(); err != nil {
+				_ = br.Close()
 				return wrap(err)
 			}
+		}
+		if err := br.Close(); err != nil {
+			return wrap(err)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {

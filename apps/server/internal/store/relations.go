@@ -75,11 +75,14 @@ func (s *Store) ReplaceRelations(ctx context.Context, bookID string, rs []Relati
 				r.FirstChapter, r.Evidence, source)
 		}
 		br := tx.SendBatch(ctx, batch)
-		defer func() { _ = br.Close() }()
 		for range rs {
 			if _, err := br.Exec(); err != nil {
+				_ = br.Close()
 				return wrap(err)
 			}
+		}
+		if err := br.Close(); err != nil {
+			return wrap(err)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -151,11 +154,14 @@ func (s *Store) ReplaceCooccurRelations(ctx context.Context, bookID string, rs [
 				bookID, r.FromEntity, r.ToEntity, r.Confidence, r.FirstChapter)
 		}
 		br := tx.SendBatch(ctx, batch)
-		defer func() { _ = br.Close() }()
 		for range rs {
 			if _, err := br.Exec(); err != nil {
+				_ = br.Close()
 				return wrap(err)
 			}
+		}
+		if err := br.Close(); err != nil {
+			return wrap(err)
 		}
 	}
 	if err := tx.Commit(ctx); err != nil {
