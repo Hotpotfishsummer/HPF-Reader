@@ -278,10 +278,18 @@ func (w *Worker) runEntityNormalize(ctx context.Context, job store.AIJob) (norma
 		res.CooccurEdges = edgeCount
 	}
 
+	// ---- LLM 语义关系抽取（二期）：在实体聚类与 mention 落库后抽取真实人物关系 ----
+	if semCount, err := w.runRelationExtraction(ctx, job, opts); err != nil {
+		log.Error("relation extraction failed (entities/mentions/cooccur are intact)", "error", err)
+	} else if semCount > 0 {
+		log.Info("semantic relations rebuilt", "edges", semCount)
+		res.SemanticEdges = semCount
+	}
+
 	log.Info("entity normalize finished",
 		"total", res.TotalChunks, "done", res.DoneChunks,
 		"entities", res.EntityCount, "replayed_corrections", res.ReplayedCorrections,
-		"cooccur_edges", res.CooccurEdges)
+		"cooccur_edges", res.CooccurEdges, "semantic_edges", res.SemanticEdges)
 	return res, nil
 }
 

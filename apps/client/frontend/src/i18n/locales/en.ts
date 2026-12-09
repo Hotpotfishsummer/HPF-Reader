@@ -238,6 +238,17 @@ export default {
     graphCoreOnly: 'Core only',
     graphAllNodes: 'Show all',
     graphSummary: '{nodes} chars · {edges} edges',
+    graphFilterAll: 'All',
+    graphFilterSemantic: 'Semantic only',
+    graphRelType: {
+      kinship: 'Kinship',
+      romantic: 'Romantic',
+      ally: 'Ally / Friend',
+      rival: 'Rival',
+      superior: 'Superior / Master',
+      other: 'Other',
+      cooccur: 'Co-occurrence',
+    },
   },
   settings: {
     title: 'Settings',

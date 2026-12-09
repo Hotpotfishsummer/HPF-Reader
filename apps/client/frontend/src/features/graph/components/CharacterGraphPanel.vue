@@ -15,6 +15,7 @@ import * as d3Force from 'd3-force'
 import 'v-network-graph/lib/style.css'
 import { useCharacterGraph } from '../graphStore'
 import type { CharacterGraphEdge, CharacterGraphNode } from '../types'
+import type { CharacterGraphRelType } from '../../../api/contract'
 
 /**
  * 人物关系图谱面板（M6-3）。
@@ -46,6 +47,38 @@ const { t } = useI18n()
 const showAllChapters = ref(false)
 const coreOnly = ref(true)
 const expanded = ref(false)
+const relTypeFilter = ref<'all' | 'semantic' | CharacterGraphRelType>('all')
+
+const REL_TYPE_COLORS: Record<CharacterGraphRelType, string> = {
+  kinship: '#d97706',
+  romantic: '#ec4899',
+  ally: '#10b981',
+  rival: '#ef4444',
+  superior: '#8b5cf6',
+  other: '#64748b',
+  cooccur: 'rgba(148, 163, 184, 0.35)',
+}
+
+const DIRECTED_REL_TYPES = new Set<CharacterGraphRelType>(['superior', 'kinship'])
+
+function relTypeColor(relType: CharacterGraphRelType): string {
+  return REL_TYPE_COLORS[relType] ?? REL_TYPE_COLORS.other
+}
+
+function relTypeLabel(relType: CharacterGraphRelType): string {
+  return t(`reader.graphRelType.${relType}`)
+}
+
+const hasSemanticEdges = computed(() => graph.edges.value.some((e) => e.relType !== 'cooccur'))
+
+const availableRelTypes = computed<CharacterGraphRelType[]>(() => {
+  const present = new Set<CharacterGraphRelType>()
+  for (const e of graph.edges.value) {
+    present.add(e.relType)
+  }
+  const order: CharacterGraphRelType[] = ['kinship', 'romantic', 'ally', 'rival', 'superior', 'other', 'cooccur']
+  return order.filter((rt) => present.has(rt))
+})
 
 function handleKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape' && expanded.value) {
@@ -110,11 +143,32 @@ const displayNodes = computed<CharacterGraphNode[]>(() => {
 const displayEdges = computed<CharacterGraphEdge[]>(() => {
   const nodeIds = new Set(displayNodes.value.map((n) => n.id))
   const inScope = graph.edges.value.filter((e) => nodeIds.has(e.from) && nodeIds.has(e.to))
-  if (!coreOnly.value || inScope.length <= 60) return inScope
+
+  // 若同一对节点之间已存在真实语义边，则抑制重复的 cooccur 虚线，避免画面杂乱。
+  const semanticPairs = new Set<string>()
+  for (const e of inScope) {
+    if (e.relType !== 'cooccur') {
+      const pairKey = e.from < e.to ? `${e.from}|${e.to}` : `${e.to}|${e.from}`
+      semanticPairs.add(pairKey)
+    }
+  }
+  const deduped = inScope.filter((e) => {
+    if (e.relType !== 'cooccur') return true
+    const pairKey = e.from < e.to ? `${e.from}|${e.to}` : `${e.to}|${e.from}`
+    return !semanticPairs.has(pairKey)
+  })
+
+  const filteredByType = deduped.filter((e) => {
+    if (relTypeFilter.value === 'all') return true
+    if (relTypeFilter.value === 'semantic') return e.relType !== 'cooccur'
+    return e.relType === relTypeFilter.value
+  })
+
+  if (!coreOnly.value || filteredByType.length <= 60) return filteredByType
 
   const kept = new Map<string, CharacterGraphEdge>()
   const cooccurList: CharacterGraphEdge[] = []
-  for (const e of inScope) {
+  for (const e of filteredByType) {
     if (e.relType !== 'cooccur') {
       kept.set(e.id, e)
     } else {
@@ -176,8 +230,11 @@ const vngEdges = computed<Edges>(() => {
       id: e.id,
       source: e.from,
       target: e.to,
-      label: e.relLabel ?? undefined,
+      label: e.relType !== 'cooccur' ? (e.relLabel || relTypeLabel(e.relType)) : undefined,
       dashed: e.relType === 'cooccur',
+      directed: DIRECTED_REL_TYPES.has(e.relType),
+      relType: e.relType,
+      color: relTypeColor(e.relType),
       confidence: e.confidence,
     }
   }
@@ -253,9 +310,9 @@ const configs = reactive<UserConfigs>({
         return 0.8 + (e.confidence ?? 0.3) * 1.2
       },
       color: (edge) => {
-        const e = edge as { source: string; target: string; id?: string; dashed?: boolean }
+        const e = edge as { source: string; target: string; id?: string; dashed?: boolean; color?: string }
         if (isIncidentToHovered(e)) return 'var(--color-accent)'
-        return e.dashed ? 'rgba(148, 163, 184, 0.35)' : 'var(--color-border-subtle)'
+        return e.color ?? (e.dashed ? 'rgba(148, 163, 184, 0.35)' : 'var(--color-border-subtle)')
       },
       // ★ 共现边 = 稀疏虚线（不抢主视觉）。
       dasharray: (edge) => ((edge as { dashed?: boolean }).dashed ? '3 4' : '0'),
@@ -264,11 +321,17 @@ const configs = reactive<UserConfigs>({
     selectable: true,
     label: {
       fontSize: 9,
-      color: 'var(--color-text-tertiary)',
+      color: 'var(--color-text-secondary)',
       margin: 2,
       padding: 2,
     },
-    marker: { target: { type: 'none' } },
+    marker: {
+      target: {
+        type: ([edge]) => ((edge as { directed?: boolean }).directed ? 'arrow' : 'none'),
+        width: 4,
+        height: 4,
+      },
+    },
   },
 })
 
@@ -310,8 +373,12 @@ const hoveredEdge = computed<CharacterGraphEdge | null>(() => {
 
 function edgeLabelText(e: CharacterGraphEdge): string {
   if (e.relLabel) return e.relLabel
-  if (e.relType === 'cooccur') return t('reader.graphCooccur')
-  return e.relType
+  return relTypeLabel(e.relType)
+}
+
+function relationConnector(e: CharacterGraphEdge, selfId: string): string {
+  if (!DIRECTED_REL_TYPES.has(e.relType)) return peerName(e, selfId)
+  return e.from === selfId ? `→ ${nodeName(e.to)}` : `← ${nodeName(e.from)}`
 }
 
 function peerName(e: CharacterGraphEdge, selfId: string): string {
@@ -427,6 +494,56 @@ const isEmpty = computed(
         </div>
       </div>
 
+      <!-- 关系类型筛选与图例（仅在存在语义关系时显示） -->
+      <div
+        v-if="hasSemanticEdges && !isEmpty"
+        data-testid="graph-reltype-filters"
+        class="mb-2 flex shrink-0 flex-wrap items-center gap-1 text-[10px]"
+      >
+        <button
+          type="button"
+          :class="[
+            'rounded-full border px-2 py-0.5 transition',
+            relTypeFilter === 'all'
+              ? 'border-[var(--color-accent)] bg-[var(--color-accent)]/10 text-[var(--color-accent)] font-medium'
+              : 'border-[var(--color-border-subtle)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]',
+          ]"
+          @click="relTypeFilter = 'all'"
+        >
+          {{ t('reader.graphFilterAll') }}
+        </button>
+        <button
+          type="button"
+          :class="[
+            'rounded-full border px-2 py-0.5 transition',
+            relTypeFilter === 'semantic'
+              ? 'border-[var(--color-accent)] bg-[var(--color-accent)]/10 text-[var(--color-accent)] font-medium'
+              : 'border-[var(--color-border-subtle)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]',
+          ]"
+          @click="relTypeFilter = 'semantic'"
+        >
+          {{ t('reader.graphFilterSemantic') }}
+        </button>
+        <button
+          v-for="rt in availableRelTypes"
+          :key="rt"
+          type="button"
+          :class="[
+            'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 transition',
+            relTypeFilter === rt
+              ? 'border-[var(--color-accent)] bg-[var(--color-accent)]/10 text-[var(--color-accent)] font-medium'
+              : 'border-[var(--color-border-subtle)] text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]',
+          ]"
+          @click="relTypeFilter = rt"
+        >
+          <span
+            class="inline-block h-1.5 w-1.5 rounded-full"
+            :style="{ backgroundColor: relTypeColor(rt) }"
+          />
+          {{ relTypeLabel(rt) }}
+        </button>
+      </div>
+
     <p
       v-if="props.bookId === '' || graph.notFound.value"
       data-testid="graph-not-found"
@@ -483,7 +600,12 @@ const isEmpty = computed(
         <div class="flex items-center justify-between gap-2">
           <span class="font-medium text-[var(--color-text-primary)]">
             {{ nodeName(hoveredEdge.from) }}
-            <span class="mx-1 text-[var(--color-accent)]">{{ edgeLabelText(hoveredEdge) }}</span>
+            <span
+              class="mx-1 font-semibold"
+              :style="{ color: hoveredEdge.relType === 'cooccur' ? 'var(--color-accent)' : relTypeColor(hoveredEdge.relType) }"
+            >
+              {{ edgeLabelText(hoveredEdge) }}
+            </span>
             {{ nodeName(hoveredEdge.to) }}
           </span>
           <span class="shrink-0 text-[10px] text-[var(--color-text-tertiary)]">
@@ -554,8 +676,13 @@ const isEmpty = computed(
               class="text-[10px] text-[var(--color-text-secondary)]"
             >
               <div class="flex items-center justify-between gap-1">
-                <span class="truncate font-medium">{{ peerName(rel, selectedNode.id) }}</span>
-                <span class="shrink-0 text-[var(--color-accent)]">{{ edgeLabelText(rel) }}</span>
+                <span class="truncate font-medium">{{ relationConnector(rel, selectedNode.id) }}</span>
+                <span
+                  class="shrink-0 font-medium"
+                  :style="{ color: rel.relType === 'cooccur' ? 'var(--color-accent)' : relTypeColor(rel.relType) }"
+                >
+                  {{ edgeLabelText(rel) }}
+                </span>
               </div>
               <div class="text-[9px] text-[var(--color-text-tertiary)]">
                 {{ Math.round(rel.confidence * 100) }}%

@@ -32,6 +32,8 @@ type normalizeResult struct {
 	ReplayedCorrections int `json:"replayedCorrections"`
 	// CooccurEdges 是本次重建的共现弱边数（零 LLM，见 cooccur.go）。
 	CooccurEdges int `json:"cooccurEdges"`
+	// SemanticEdges 是本次 LLM 抽取的语义关系边数（见 relations_extract.go）。
+	SemanticEdges int `json:"semanticEdges,omitempty"`
 }
 
 // summarizeResult 是 summarize 任务的 result 形态（骨架）。

@@ -238,6 +238,17 @@ export default {
     graphCoreOnly: '精简核心',
     graphAllNodes: '全部节点',
     graphSummary: '{nodes} 人物 · {edges} 关系',
+    graphFilterAll: '全部关系',
+    graphFilterSemantic: '仅语义关系',
+    graphRelType: {
+      kinship: '亲属',
+      romantic: '恋人',
+      ally: '同盟/朋友',
+      rival: '敌对',
+      superior: '主仆/上下级',
+      other: '其他',
+      cooccur: '同章共现',
+    },
   },
   settings: {
     title: '设置',

@@ -170,6 +170,58 @@ func (s *Store) ReplaceCooccurRelations(ctx context.Context, bookID string, rs [
 	return nil
 }
 
+// ReplaceLLMRelations 用一次 LLM 关系抽取的结果整体替换某本书的语义关系边。
+//
+// 与 ReplaceRelations / ReplaceCooccurRelations 分开：
+//   - 只删除 source='llm' 的旧边，保留共现边（source='cooccur'）与用户手工边（source='user'）；
+//   - ON CONFLICT 时若已有同键用户确认边（source='user'），WHERE 子句保护其不被覆盖。
+func (s *Store) ReplaceLLMRelations(ctx context.Context, bookID string, rs []Relation) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return wrap(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM book_relation WHERE book_id = $1 AND source = 'llm'`, bookID); err != nil {
+		return wrap(err)
+	}
+	if len(rs) > 0 {
+		batch := &pgx.Batch{}
+		for _, r := range rs {
+			batch.Queue(`
+				INSERT INTO book_relation
+					(book_id, from_entity, to_entity, rel_type, rel_label, confidence,
+					 first_chapter, evidence, source)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'llm')
+				ON CONFLICT (book_id, from_entity, to_entity, rel_type) DO UPDATE SET
+					rel_label = EXCLUDED.rel_label,
+					confidence = EXCLUDED.confidence,
+					first_chapter = LEAST(book_relation.first_chapter, EXCLUDED.first_chapter),
+					evidence = EXCLUDED.evidence,
+					source = 'llm',
+					updated_at = now()
+				WHERE book_relation.source <> 'user'`,
+				bookID, r.FromEntity, r.ToEntity, r.RelType, r.RelLabel, r.Confidence,
+				r.FirstChapter, r.Evidence)
+		}
+		br := tx.SendBatch(ctx, batch)
+		for range rs {
+			if _, err := br.Exec(); err != nil {
+				_ = br.Close()
+				return wrap(err)
+			}
+		}
+		if err := br.Close(); err != nil {
+			return wrap(err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return wrap(err)
+	}
+	return nil
+}
+
 // CharacterGraphNode 是图谱查询返回的节点（一个人物实体及其出场统计）。
 type CharacterGraphNode struct {
 	ID           string
