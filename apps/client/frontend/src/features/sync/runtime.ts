@@ -3,8 +3,8 @@ import { createAuthApi } from '../../api/endpoints'
 // ★ 必须 import 纯逻辑模块（stores/serverUrl），不能 import stores/server.ts ——
 //   后者会拖入 pinia，Node 集成测试会 ERR_MODULE_NOT_FOUND。
 import { readServerUrl, writeServerUrl, onServerUrlChanged } from '../../stores/serverUrl'
-import { AuthSession } from './session'
-import { createBrowserStorage, type SyncStorage } from './storage'
+import { AuthSession, SESSION_STORAGE_KEY, type StoredSession } from './session'
+import { createBrowserStorage, readJson, type SyncStorage } from './storage'
 import { createSyncEngine, SyncEngine } from './engine'
 import type { SyncEngineConfig, SyncEngineDeps } from './types'
 
@@ -66,12 +66,26 @@ export function createSyncRuntime(options: SyncRuntimeOptions = {}): SyncRuntime
      */
     refreshAccessToken: async () => {
       if (session === null) return null
-      try {
-        const tokens = await session.refresh()
-        return tokens.accessToken
-      } catch {
-        return null
+      const doRefresh = async (): Promise<string | null> => {
+        if (session === null) return null
+        const prevAccess = session.accessToken
+        const latest = readJson<StoredSession>(storage, SESSION_STORAGE_KEY)
+        if (latest && latest.accessToken && latest.accessToken !== prevAccess) {
+          // 另一窗口刚完成了令牌轮换：直接复用最新凭据，避免重放旧 refreshToken 导致整个会话被吊销。
+          session = AuthSession.load(storage, createAuthApi(client), options.deviceId ?? null)
+          return session.accessToken
+        }
+        try {
+          const tokens = await session.refresh()
+          return tokens.accessToken
+        } catch {
+          return null
+        }
       }
+      if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+        return await navigator.locks.request('hpf-auth-refresh', doRefresh)
+      }
+      return await doRefresh()
     },
   })
   session = AuthSession.load(storage, createAuthApi(client), options.deviceId ?? null)

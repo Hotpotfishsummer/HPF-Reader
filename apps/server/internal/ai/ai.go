@@ -248,6 +248,10 @@ type thinkingConfig struct {
 	Type string `json:"type"`
 }
 
+type reasoningConfig struct {
+	Effort string `json:"effort"`
+}
+
 type responseFormat struct {
 	Type string `json:"type"`
 }
@@ -258,9 +262,10 @@ type chatRequest struct {
 	Stream   bool          `json:"stream"`
 	// StreamOptions 请求上游在流末尾附回 usage（OpenAI / DeepSeek 支持）。
 	// 不带它的话流式响应里完全没有 token 数，只能靠本地粗估。
-	StreamOptions  *streamOptions  `json:"stream_options,omitempty"`
-	Thinking       *thinkingConfig `json:"thinking,omitempty"`
-	ResponseFormat *responseFormat `json:"response_format,omitempty"`
+	StreamOptions  *streamOptions   `json:"stream_options,omitempty"`
+	Thinking       *thinkingConfig  `json:"thinking,omitempty"`
+	Reasoning      *reasoningConfig `json:"reasoning,omitempty"`
+	ResponseFormat *responseFormat  `json:"response_format,omitempty"`
 }
 
 // streamOptions 对应 OpenAI 兼容协议的 stream_options 字段。
@@ -314,6 +319,7 @@ func (o *OpenAITranslator) TranslateStreamWithUsage(ctx context.Context, req Tra
 	}
 	if req.DisableThinking {
 		chatReq.Thinking = &thinkingConfig{Type: "disabled"}
+		chatReq.Reasoning = &reasoningConfig{Effort: "low"}
 	}
 	if req.JSONMode {
 		chatReq.ResponseFormat = &responseFormat{Type: "json_object"}
@@ -323,16 +329,19 @@ func (o *OpenAITranslator) TranslateStreamWithUsage(ctx context.Context, req Tra
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	// 若上游不支持 thinking 或 response_format 参数并返回 400，去掉可选参数降级重试一次，
-	// 保证在 OpenAI / DeepSeek / Ollama / 智谱 等全部兼容网关上都能正常工作。
-	if resp.StatusCode == http.StatusBadRequest && (chatReq.Thinking != nil || chatReq.ResponseFormat != nil) {
+	// 若上游不支持 thinking / reasoning / response_format 参数并返回 400，去掉可选参数降级重试一次，
+	// 保证在 OpenAI / DeepSeek / Ollama / 智谱 / Magpie 等全部兼容网关上都能正常工作。
+	if resp.StatusCode == http.StatusBadRequest && (chatReq.Thinking != nil || chatReq.Reasoning != nil || chatReq.ResponseFormat != nil) {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		bodyStr := string(body)
 		lower := strings.ToLower(bodyStr)
-		if strings.Contains(lower, "thinking") || strings.Contains(lower, "response_format") {
+		if strings.Contains(lower, "thinking") || strings.Contains(lower, "reasoning") || strings.Contains(lower, "response_format") {
 			_ = resp.Body.Close()
 			if strings.Contains(lower, "thinking") {
 				chatReq.Thinking = nil
+			}
+			if strings.Contains(lower, "reasoning") {
+				chatReq.Reasoning = nil
 			}
 			if strings.Contains(lower, "response_format") {
 				chatReq.ResponseFormat = nil
