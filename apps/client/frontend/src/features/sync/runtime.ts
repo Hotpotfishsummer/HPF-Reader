@@ -69,7 +69,7 @@ export function createSyncRuntime(options: SyncRuntimeOptions = {}): SyncRuntime
       const doRefresh = async (): Promise<string | null> => {
         if (session === null) return null
         const prevAccess = session.accessToken
-        const latest = readJson<StoredSession>(storage, SESSION_STORAGE_KEY)
+        const latest = readJson<StoredSession | null>(storage, SESSION_STORAGE_KEY, null)
         if (latest && latest.accessToken && latest.accessToken !== prevAccess) {
           // 另一窗口刚完成了令牌轮换：直接复用最新凭据，避免重放旧 refreshToken 导致整个会话被吊销。
           session = AuthSession.load(storage, createAuthApi(client), options.deviceId ?? null)
