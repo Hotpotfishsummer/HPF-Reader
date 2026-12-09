@@ -32,15 +32,16 @@ type entityNormalizeOptions struct {
 // 与 translate 的 promptVersion 同一理由：prompt 措辞或输出 schema 变了，
 // 旧的抽取结果就不能复用（schema 不同，解析逻辑也不同）。
 // 改动 buildEntityExtractPrompt 或 mentionExtraction 的字段时必须递增。
-const entityPromptVersion = "entity-extract-v2"
+const entityPromptVersion = "entity-extract-v3"
 
 // entityWindowMaxTokens 是超长章在 extractChapterMentions 内部分窗的 token 上限。
 // 当单章超过 entityLongChapterThresholdTokens 时，按段落窗口切分并保留全局 para_index，
 // 避免单次请求超出模型上下文或输出预算。
 const (
-	entityLongChapterThresholdTokens = 4500
-	entityWindowMaxTokens            = 3000
-	entityWindowConcurrency          = 4
+	entityLongChapterThresholdTokens = 16000
+	entityWindowMaxTokens            = 12000
+	entityWindowConcurrency          = 6
+	entityChapterConcurrency         = 6
 	entityEmptyChapterMinRunes       = 300
 )
 
@@ -52,16 +53,16 @@ const maxExtractAttempts = 3
 
 // mentionExtraction 是 LLM 单章抽取的输出 schema。
 //
-// 为什么只要求 surface + para_index 两个字段：
-// 让 LLM 数「段落内的字符偏移」极不可靠（它会数错 rune、会把半角全角算混），
-// 而段落号只需数「第几段」，准确率高一个量级。
-// 坐标（char_start/char_end）由服务端用 surface 在段落文本里**确定性回填**——
-// 字符串查找比 LLM 数数可靠得多，而且免费。
+// v3 优化：只要求 LLM 返回本章出现过的**去重人名列表**（names），
+// 输出 token 从数百降到几十；段落号（para_index）与字符区间（char_start/char_end）
+// 全部由服务端在内存中确定性扫描回填，速度快一个量级且零漏段。
+// 保留 Mentions 字段以兼容历史块数据与既有单测。
 type mentionExtraction struct {
+	Names    []string `json:"names,omitempty"`
 	Mentions []struct {
 		Surface   string `json:"surface"`
 		ParaIndex int    `json:"para_index"`
-	} `json:"mentions"`
+	} `json:"mentions,omitempty"`
 }
 
 // chapterMentions 是一章解析后的结构化结果（落库前的内存形态）。
@@ -138,114 +139,197 @@ func (w *Worker) runEntityNormalize(ctx context.Context, job store.AIJob) (norma
 
 	res := normalizeResult{Status: "ok", TotalChunks: len(existing)}
 
-	// ---- 逐块抽取 ----
-	for {
-		if ctx.Err() != nil {
-			return res, ctx.Err()
+	// ---- 并发逐章抽取（受控并发池 + 配额闸门 + 429 退避）----
+	//
+	// 每章实体抽取互相独立，按 entityChapterConcurrency 并发执行；
+	// 第一阶段进度占 0%..60%，留 60%..100% 给第二阶段关系抽取，避免进度卡在 100%。
+	var todo []store.TranslationChunk
+	for _, c := range existing {
+		if c.Status == "pending" || (c.Status == "failed" && c.Attempt < maxExtractAttempts) {
+			todo = append(todo, c)
 		}
-		// 取消语义：每块前检查任务状态，取消后不再烧钱。
-		cur, err := w.deps.Store.GetAIJob(ctx, job.UserID, job.ID)
-		if err != nil {
-			return res, fmt.Errorf("recheck job: %w", err)
-		}
-		if cur.Status == "canceled" {
-			log.Info("job canceled by user; stopping before next chunk")
-			return res, errJobCanceled
+	}
+
+	var (
+		mu         sync.Mutex
+		fatalErr   error
+		paused     bool
+		canceled   bool
+		progressMu sync.Mutex
+	)
+	sem := make(chan struct{}, entityChapterConcurrency)
+	var wg sync.WaitGroup
+
+	for _, chunk := range todo {
+		mu.Lock()
+		stop := fatalErr != nil || paused || canceled
+		mu.Unlock()
+		if stop || ctx.Err() != nil {
+			break
 		}
 
-		chunk, err := w.deps.Store.NextPendingChunk(ctx, job.ID)
-		if err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				break
+		wg.Add(1)
+		go func(ch store.TranslationChunk) {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+
+			for attempt := ch.Attempt; attempt < maxExtractAttempts; attempt++ {
+				if ctx.Err() != nil {
+					return
+				}
+				mu.Lock()
+				stopInner := fatalErr != nil || paused || canceled
+				mu.Unlock()
+				if stopInner {
+					return
+				}
+
+				cur, err := w.deps.Store.GetAIJob(ctx, job.UserID, job.ID)
+				if err != nil {
+					mu.Lock()
+					if fatalErr == nil {
+						fatalErr = fmt.Errorf("recheck job: %w", err)
+					}
+					mu.Unlock()
+					return
+				}
+				if cur.Status == "canceled" {
+					mu.Lock()
+					canceled = true
+					mu.Unlock()
+					return
+				}
+
+				if err := w.checkGlobalBudget(ctx); err != nil {
+					var qe *store.ErrQuotaExceeded
+					if errors.As(err, &qe) {
+						log.Info("site-wide AI call budget exhausted; pausing job (resumable)",
+							"used", qe.Used, "limit", qe.Limit, "chunk", ch.ChunkIndex)
+						mu.Lock()
+						paused = true
+						mu.Unlock()
+						return
+					}
+					mu.Lock()
+					if fatalErr == nil {
+						fatalErr = fmt.Errorf("check global budget: %w", err)
+					}
+					mu.Unlock()
+					return
+				}
+
+				// 预扣 = 输入估算 + 输出预留（v3 只输出去重人名列表，按输入的 1/10 预留足够）。
+				reserve := int64(ai.EstimateTokens(ch.SourceText)) +
+					int64(ai.EstimateTokens(ch.SourceText))/10 + 64
+				if _, err := w.deps.Store.Reserve(ctx, job.UserID, reserve); err != nil {
+					var qe *store.ErrQuotaExceeded
+					if errors.As(err, &qe) {
+						log.Info("quota exhausted; pausing job (resumable)",
+							"dimension", qe.Dimension, "used", qe.Used, "limit", qe.Limit, "chunk", ch.ChunkIndex)
+						mu.Lock()
+						paused = true
+						mu.Unlock()
+						return
+					}
+					mu.Lock()
+					if fatalErr == nil {
+						fatalErr = fmt.Errorf("reserve quota: %w", err)
+					}
+					mu.Unlock()
+					return
+				}
+
+				if err := w.deps.Store.MarkChunkRunning(ctx, job.ID, ch.ChunkIndex); err != nil {
+					mu.Lock()
+					if fatalErr == nil {
+						fatalErr = fmt.Errorf("mark chunk running: %w", err)
+					}
+					mu.Unlock()
+					return
+				}
+				ch.Attempt++
+
+				started := time.Now()
+				rawJSON, usage, exErr := w.extractChapterMentions(ctx, ch, opts)
+				elapsed := time.Since(started)
+				w.settleEntityChunk(ctx, job, ch, reserve, usage, exErr)
+
+				if exErr != nil {
+					log.Warn("chunk entity extract failed", "chunk", ch.ChunkIndex,
+						"attempt", ch.Attempt, "error", exErr, "elapsed", elapsed.String())
+					ch.Status = "failed"
+					msg := exErr.Error()
+					ch.Error = &msg
+					if err := w.deps.Store.FinishChunk(ctx, ch); err != nil {
+						log.Error("record chunk failure", "error", err)
+					}
+					if ch.Attempt >= maxExtractAttempts {
+						mu.Lock()
+						if fatalErr == nil {
+							fatalErr = fmt.Errorf("chunk %d failed after %d attempts: %w",
+								ch.ChunkIndex, ch.Attempt, exErr)
+						}
+						mu.Unlock()
+						return
+					}
+					continue
+				}
+
+				text := rawJSON
+				if strings.TrimSpace(ch.SourceText) == "" {
+					ch.Status = "skipped"
+					ch.OutputText = nil
+				} else {
+					ch.Status = "done"
+					ch.OutputText = &text
+				}
+				ch.InputTokens = usage.InputTokens
+				ch.OutputTokens = usage.OutputTokens
+				src := usage.Source
+				ch.UsageSource = &src
+				ch.Error = nil
+				if err := w.deps.Store.FinishChunk(ctx, ch); err != nil {
+					mu.Lock()
+					if fatalErr == nil {
+						fatalErr = fmt.Errorf("finish chunk: %w", err)
+					}
+					mu.Unlock()
+					return
+				}
+
+				progressMu.Lock()
+				done, total := w.progress(ctx, job.ID)
+				if total > 0 {
+					// 第一阶段占总进度的 0%..60%
+					frac := 0.60 * float64(done) / float64(total)
+					if err := w.deps.Store.UpdateAIJobProgress(ctx, job.ID, frac); err != nil {
+						log.Warn("update progress failed", "error", err)
+					}
+				}
+				progressMu.Unlock()
+				log.Info("entity chunk done", "chunk", ch.ChunkIndex, "of", total,
+					"elapsed", elapsed.String())
+				return
 			}
-			return res, fmt.Errorf("next chunk: %w", err)
-		}
+		}(chunk)
+	}
+	wg.Wait()
 
-		// ---- 配额闸门：每块前预扣（与 book_translate 同一结构）----
-		if err := w.checkGlobalBudget(ctx); err != nil {
-			var qe *store.ErrQuotaExceeded
-			if errors.As(err, &qe) {
-				log.Info("site-wide AI call budget exhausted; pausing job (resumable)",
-					"used", qe.Used, "limit", qe.Limit, "chunk", chunk.ChunkIndex)
-				res.Status = "partial"
-				res.DoneChunks = w.countDone(ctx, job.ID)
-				return res, errJobPaused
-			}
-			return res, fmt.Errorf("check global budget: %w", err)
-		}
-		// 预扣 = 输入估算 + 输出预留。输出是 JSON mention 列表，
-		// 通常远小于输入（一章几十个人名 × 几十字节），按输入的 1/4 预留足够。
-		reserve := int64(ai.EstimateTokens(chunk.SourceText)) +
-			int64(ai.EstimateTokens(chunk.SourceText))/4
-		if _, err := w.deps.Store.Reserve(ctx, job.UserID, reserve); err != nil {
-			var qe *store.ErrQuotaExceeded
-			if errors.As(err, &qe) {
-				log.Info("quota exhausted; pausing job (resumable)",
-					"dimension", qe.Dimension, "used", qe.Used, "limit", qe.Limit, "chunk", chunk.ChunkIndex)
-				res.Status = "partial"
-				res.DoneChunks = w.countDone(ctx, job.ID)
-				return res, errJobPaused
-			}
-			return res, fmt.Errorf("reserve quota: %w", err)
-		}
-
-		if err := w.deps.Store.MarkChunkRunning(ctx, job.ID, chunk.ChunkIndex); err != nil {
-			return res, fmt.Errorf("mark chunk running: %w", err)
-		}
-
-		started := time.Now()
-		rawJSON, usage, exErr := w.extractChapterMentions(ctx, chunk, opts)
-		elapsed := time.Since(started)
-
-		// 无论成功失败都结算并记账（失败也是花钱的）。
-		w.settleEntityChunk(ctx, job, chunk, reserve, usage, exErr)
-
-		if exErr != nil {
-			log.Warn("chunk entity extract failed", "chunk", chunk.ChunkIndex,
-				"error", exErr, "elapsed", elapsed.String())
-			chunk.Status = "failed"
-			msg := exErr.Error()
-			chunk.Error = &msg
-			if err := w.deps.Store.FinishChunk(ctx, chunk); err != nil {
-				log.Error("record chunk failure", "error", err)
-			}
-			if chunk.Attempt >= maxExtractAttempts {
-				return res, fmt.Errorf("chunk %d failed after %d attempts: %w",
-					chunk.ChunkIndex, chunk.Attempt, exErr)
-			}
-			continue
-		}
-
-		// 空章（无段落或纯空白）标 skipped 而不是 done：
-		// 与翻译同一语义——skipped 表示「无需处理」，done 表示「已产出」。
-		// 区分两者让进度统计与排错更准确（skipped 不产生 output）。
-		text := rawJSON
-		if strings.TrimSpace(chunk.SourceText) == "" {
-			chunk.Status = "skipped"
-			chunk.OutputText = nil
-		} else {
-			chunk.Status = "done"
-			chunk.OutputText = &text
-		}
-		chunk.InputTokens = usage.InputTokens
-		chunk.OutputTokens = usage.OutputTokens
-		src := usage.Source
-		chunk.UsageSource = &src
-		chunk.Error = nil
-		if err := w.deps.Store.FinishChunk(ctx, chunk); err != nil {
-			return res, fmt.Errorf("finish chunk: %w", err)
-		}
-
-		// 进度回写：按真实块数算（与翻译同一理由：累加器在崩溃后会归零）。
-		done, total := w.progress(ctx, job.ID)
-		if total > 0 {
-			frac := float64(done) / float64(total)
-			if err := w.deps.Store.UpdateAIJobProgress(ctx, job.ID, frac); err != nil {
-				log.Warn("update progress failed", "error", err)
-			}
-		}
-		log.Info("entity chunk done", "chunk", chunk.ChunkIndex, "of", total,
-			"elapsed", elapsed.String())
+	if ctx.Err() != nil {
+		return res, ctx.Err()
+	}
+	if canceled {
+		log.Info("job canceled by user; stopping before finalize")
+		return res, errJobCanceled
+	}
+	if paused {
+		res.Status = "partial"
+		res.DoneChunks = w.countDone(ctx, job.ID)
+		return res, errJobPaused
+	}
+	if fatalErr != nil {
+		return res, fatalErr
 	}
 
 	// ---- 全部块完成：聚类 + 重放 + mention 落库 ----
@@ -386,7 +470,7 @@ func (w *Worker) extractChapterMentions(ctx context.Context, chunk store.Transla
 		return `{"mentions":[]}`, ai.Usage{Source: ai.UsageSourceEstimated}, nil
 	}
 
-	windows := buildNumberedWindows(paras, entityLongChapterThresholdTokens, entityWindowMaxTokens)
+	windows := buildPlainWindows(paras, entityLongChapterThresholdTokens, entityWindowMaxTokens)
 	type winOut struct {
 		mentions mentionExtraction
 		usage    ai.Usage
@@ -419,15 +503,26 @@ func (w *Worker) extractChapterMentions(ctx context.Context, chunk store.Transla
 
 	var totalUsage ai.Usage
 	var merged mentionExtraction
+	seenNames := map[string]struct{}{}
 	for _, r := range results {
 		totalUsage = addUsage(totalUsage, r.usage)
 		if r.err != nil {
 			return "", totalUsage, r.err
 		}
+		for _, name := range r.mentions.Names {
+			name = strings.TrimSpace(name)
+			if name == "" {
+				continue
+			}
+			if _, ok := seenNames[name]; !ok {
+				seenNames[name] = struct{}{}
+				merged.Names = append(merged.Names, name)
+			}
+		}
 		merged.Mentions = append(merged.Mentions, r.mentions.Mentions...)
 	}
 
-	if len(merged.Mentions) == 0 && utf8.RuneCountInString(chunk.SourceText) > entityEmptyChapterMinRunes {
+	if len(merged.Names) == 0 && len(merged.Mentions) == 0 && utf8.RuneCountInString(chunk.SourceText) > entityEmptyChapterMinRunes {
 		return "", totalUsage, fmt.Errorf("extraction returned zero mentions for non-empty chapter (retryable)")
 	}
 	outBytes, err := json.Marshal(merged)
@@ -443,25 +538,62 @@ func (w *Worker) callEntityExtractWindow(ctx context.Context, numberedText strin
 		Text:                 numberedText,
 		Model:                opts.Model,
 		SystemPromptOverride: buildEntityExtractPrompt(),
+		DisableThinking:      true,
+		JSONMode:             true,
 	}
-	stream, errs, usageCh, err := w.deps.Translator.TranslateStreamWithUsage(ctx, req)
-	if err != nil {
-		return "", ai.Usage{Source: ai.UsageSourceEstimated}, err
+	return w.callStreamWith429Retry(ctx, req)
+}
+
+func isRateLimitError(err error) bool {
+	if err == nil {
+		return false
 	}
-	var b strings.Builder
-	for part := range stream {
-		b.WriteString(part)
+	msg := err.Error()
+	return strings.Contains(msg, "429") ||
+		strings.Contains(msg, "rate_limit") ||
+		strings.Contains(msg, "1302")
+}
+
+// callStreamWith429Retry 调用 Translator 并在遇到 429 限流时做指数退避重试（3s/6s/12s）。
+func (w *Worker) callStreamWith429Retry(ctx context.Context, req ai.TranslateRequest) (string, ai.Usage, error) {
+	const maxRateRetries = 3
+	var totalUsage ai.Usage
+	for attempt := 0; attempt <= maxRateRetries; attempt++ {
+		if attempt > 0 {
+			backoff := time.Duration(3<<(attempt-1)) * time.Second
+			select {
+			case <-ctx.Done():
+				return "", totalUsage, ctx.Err()
+			case <-time.After(backoff):
+			}
+		}
+		stream, errs, usageCh, err := w.deps.Translator.TranslateStreamWithUsage(ctx, req)
+		if err != nil {
+			if isRateLimitError(err) && attempt < maxRateRetries {
+				continue
+			}
+			return "", totalUsage, err
+		}
+		var b strings.Builder
+		for part := range stream {
+			b.WriteString(part)
+		}
+		streamErr := <-errs
+		usage := <-usageCh
+		totalUsage = addUsage(totalUsage, usage)
+		if streamErr != nil && !errors.Is(streamErr, context.Canceled) {
+			if isRateLimitError(streamErr) && attempt < maxRateRetries {
+				continue
+			}
+			return "", totalUsage, streamErr
+		}
+		content := strings.TrimSpace(b.String())
+		if content == "" {
+			return "", totalUsage, fmt.Errorf("empty extraction content (retryable)")
+		}
+		return content, totalUsage, nil
 	}
-	streamErr := <-errs
-	usage := <-usageCh
-	if streamErr != nil && !errors.Is(streamErr, context.Canceled) {
-		return "", usage, streamErr
-	}
-	content := strings.TrimSpace(b.String())
-	if content == "" {
-		return "", usage, fmt.Errorf("empty extraction content (retryable)")
-	}
-	return content, usage, nil
+	return "", totalUsage, fmt.Errorf("rate limit retries exhausted")
 }
 
 // buildNumberedWindows 将段落格式化为 [N] 前缀文本；仅当整章超过阈值时拆成多窗，
@@ -495,6 +627,32 @@ func buildNumberedWindows(paras []string, thresholdTokens, windowMaxTokens int) 
 	return windows
 }
 
+// buildPlainWindows 按 token 上限切分纯文本段落窗口（v3 只需去重人名，无需 [N] 段落前缀）。
+func buildPlainWindows(paras []string, thresholdTokens, windowMaxTokens int) []string {
+	fullText := strings.TrimSpace(strings.Join(paras, "\n\n"))
+	if ai.EstimateTokens(fullText) <= thresholdTokens {
+		return []string{fullText}
+	}
+	var windows []string
+	var cur strings.Builder
+	curTokens := 0
+	for _, p := range paras {
+		line := p + "\n\n"
+		lt := ai.EstimateTokens(line)
+		if cur.Len() > 0 && curTokens+lt > windowMaxTokens {
+			windows = append(windows, strings.TrimSpace(cur.String()))
+			cur.Reset()
+			curTokens = 0
+		}
+		cur.WriteString(line)
+		curTokens += lt
+	}
+	if cur.Len() > 0 {
+		windows = append(windows, strings.TrimSpace(cur.String()))
+	}
+	return windows
+}
+
 func addUsage(a, b ai.Usage) ai.Usage {
 	out := ai.Usage{
 		InputTokens:  a.InputTokens + b.InputTokens,
@@ -509,25 +667,22 @@ func addUsage(a, b ai.Usage) ai.Usage {
 
 // buildEntityExtractPrompt 构造实体抽取的 system prompt。
 //
-// 设计要点（为什么这样写而不是「抽所有人名」）：
-//  1. **限定人名**：地点/组织/器物/泛称亲属/职业名词不抽。窄范围 = 高准确率。
-//  2. **使用 [N] 段落编号**：段落号是服务端回填坐标与 mention 落库的锚点。
-//  3. **要求只输出 JSON**：明确写出 schema，并允许无人物章节返回空数组。
-//  4. **要求原文原样**：surface 必须是原文里逐字出现的写法，不得归一化/翻译/补全。
+// v3 设计要点：
+// 只要求 LLM 输出本章出现过的去重人名数组（{"names":[...]}），
+// 不再要求逐段重复输出 para_index——坐标全部由 Go 服务端确定性扫描回填，
+// 输出 token 减少 10 倍以上，大幅提速。
 func buildEntityExtractPrompt() string {
 	var sys strings.Builder
 	sys.WriteString("You are an entity extraction engine for an e-book reader. ")
-	sys.WriteString("Extract ALL person names (character names, nicknames, titled names) from the user's numbered paragraphs. ")
-	sys.WriteString("Output ONLY a JSON object, with no explanations, no markdown fences, no quotes around the whole output.")
-	sys.WriteString("\nSchema: {\"mentions\":[{\"surface\":\"<exact name as it appears>\",\"para_index\":<integer from [N] prefix>}]}")
+	sys.WriteString("Extract all UNIQUE person names (character names, nicknames, titled names) that appear in the text. ")
+	sys.WriteString("Output ONLY a JSON object, with no explanations and no markdown fences.")
+	sys.WriteString("\nSchema: {\"names\":[\"<exact name as it appears>\"]}")
 	sys.WriteString("\nRules:")
-	sys.WriteString("\n- surface must be the EXACT substring from the text (do not normalize, translate, or complete it).")
-	sys.WriteString("\n- para_index is the integer N from the [N] prefix of the paragraph where the name appears.")
-	sys.WriteString("\n- Include every mention of every person across different paragraphs.")
+	sys.WriteString("\n- Each entry in \"names\" must be an EXACT substring from the text (do not normalize, translate, or complete it).")
+	sys.WriteString("\n- List each distinct surface form only ONCE (deduplicate).")
 	sys.WriteString("\n- Do NOT include places, organizations, objects, pronouns, generic kinship terms alone (e.g. mom, dad, 妈妈, 老爸), or standalone honorifics/roles (e.g. 先生, 小姐, 女侍).")
 	sys.WriteString("\n- Do NOT include real-world historical/literary references (e.g. Bach, Bluebeard) unless they are active characters in the story.")
-	sys.WriteString("\n- If a name appears multiple times in the same paragraph, output it once per paragraph.")
-	sys.WriteString("\n- If the text contains no character names, output {\"mentions\":[]}.")
+	sys.WriteString("\n- If the text contains no character names, output {\"names\":[]}.")
 	return sys.String()
 }
 
@@ -579,6 +734,62 @@ func parseChapterMentions(raw string, chunk store.TranslationChunk, log func(msg
 	}
 	paras := splitParagraphs(chunk.SourceText)
 	out := chapterMentions{}
+
+	// v3 路径：LLM 只返回去重人名列表 names，由服务端在全章段落中确定性扫描回填坐标。
+	if len(ext.Names) > 0 {
+		dedup := map[string]struct{}{}
+		uniqueNames := make([]string, 0, len(ext.Names))
+		for _, rawName := range ext.Names {
+			surface := strings.TrimSpace(rawName)
+			if surface == "" || isNoiseSurface(surface) {
+				continue
+			}
+			if _, ok := dedup[surface]; !ok {
+				dedup[surface] = struct{}{}
+				uniqueNames = append(uniqueNames, surface)
+			}
+		}
+		// 长写法优先扫描占位，防止短写法（如「达西」）错标进长写法（「达西先生」）内部。
+		for i := 1; i < len(uniqueNames); i++ {
+			for j := i; j > 0; j-- {
+				la, lb := len([]rune(uniqueNames[j-1])), len([]rune(uniqueNames[j]))
+				if lb > la || (lb == la && uniqueNames[j] < uniqueNames[j-1]) {
+					uniqueNames[j-1], uniqueNames[j] = uniqueNames[j], uniqueNames[j-1]
+				} else {
+					break
+				}
+			}
+		}
+		occupiedByPara := map[int][][2]int{}
+		for _, surface := range uniqueNames {
+			foundAny := false
+			for pi, para := range paras {
+				start, end, ok := findUnoccupied(para, surface, occupiedByPara[pi])
+				if !ok {
+					continue
+				}
+				foundAny = true
+				occupiedByPara[pi] = append(occupiedByPara[pi], [2]int{start, end})
+				out.mentions = append(out.mentions, store.Mention{
+					ChapterIndex: chunk.ChapterIndex,
+					ParaIndex:    pi,
+					CharStart:    start,
+					CharEnd:      end,
+					Surface:      surface,
+					Confidence:   0.8,
+				})
+			}
+			if !foundAny {
+				log("name not found in chapter (hallucination?); dropped",
+					"surface", surface, "chunk", chunk.ChunkIndex)
+			}
+		}
+		if len(ext.Mentions) == 0 {
+			return out
+		}
+	}
+
+	// 兼容旧版 v2 路径（mentions 带 para_index）。
 	// 按段落分组处理：同一段内的 mention 之间存在「子串歧义」问题——
 	// 「达西」是「达西先生」的子串，strings.Index 会先命中长写法的内部，
 	// 导致短写法的坐标错标到长写法上。

@@ -39,6 +39,11 @@ type TranslateRequest struct {
 	// 加一个覆盖字段，抽取路径复用同一网关与同一流式通道，改动最小。
 	// 翻译路径永远为空，行为不变——这是「不破坏 book_translate」的保证。
 	SystemPromptOverride string
+	// DisableThinking 为 true 时向支持思考开关的上游（如智谱 GLM）发送 thinking: {type: "disabled"}，
+	// 避免结构化抽取任务浪费大量思考 token 并触发超时。
+	DisableThinking bool
+	// JSONMode 为 true 时发送 response_format: {type: "json_object"}，减少格式错误重试。
+	JSONMode bool
 }
 
 // Translator 是所有翻译实现的统一接口。
@@ -239,13 +244,23 @@ type OpenAITranslator struct {
 // Name 实现 Translator。
 func (o *OpenAITranslator) Name() string { return "openai:" + o.model }
 
+type thinkingConfig struct {
+	Type string `json:"type"`
+}
+
+type responseFormat struct {
+	Type string `json:"type"`
+}
+
 type chatRequest struct {
 	Model    string        `json:"model"`
 	Messages []chatMessage `json:"messages"`
 	Stream   bool          `json:"stream"`
 	// StreamOptions 请求上游在流末尾附回 usage（OpenAI / DeepSeek 支持）。
 	// 不带它的话流式响应里完全没有 token 数，只能靠本地粗估。
-	StreamOptions *streamOptions `json:"stream_options,omitempty"`
+	StreamOptions  *streamOptions  `json:"stream_options,omitempty"`
+	Thinking       *thinkingConfig `json:"thinking,omitempty"`
+	ResponseFormat *responseFormat `json:"response_format,omitempty"`
 }
 
 // streamOptions 对应 OpenAI 兼容协议的 stream_options 字段。
@@ -291,26 +306,45 @@ func (o *OpenAITranslator) TranslateStream(ctx context.Context, req TranslateReq
 // 这是「失败也要记账」能成立的前提；只在 ctx 取消时不产出，因为此时调用方已经走了。
 func (o *OpenAITranslator) TranslateStreamWithUsage(ctx context.Context, req TranslateRequest) (<-chan string, <-chan error, <-chan Usage, error) {
 	model := orDefault(req.Model, o.model)
-	payload, err := json.Marshal(chatRequest{
+	chatReq := chatRequest{
 		Model:         model,
 		Messages:      BuildMessages(req),
 		Stream:        true,
 		StreamOptions: &streamOptions{IncludeUsage: true},
-	})
-	if err != nil {
-		return nil, nil, nil, err
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, o.baseURL+"/chat/completions", bytes.NewReader(payload))
-	if err != nil {
-		return nil, nil, nil, err
+	if req.DisableThinking {
+		chatReq.Thinking = &thinkingConfig{Type: "disabled"}
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Authorization", "Bearer "+o.apiKey)
-	httpReq.Header.Set("Accept", "text/event-stream")
+	if req.JSONMode {
+		chatReq.ResponseFormat = &responseFormat{Type: "json_object"}
+	}
 
-	resp, err := o.client.Do(httpReq)
+	resp, err := o.doChatRequest(ctx, chatReq)
 	if err != nil {
-		return nil, nil, nil, fmt.Errorf("ai: upstream request failed: %w", err)
+		return nil, nil, nil, err
+	}
+	// 若上游不支持 thinking 或 response_format 参数并返回 400，去掉可选参数降级重试一次，
+	// 保证在 OpenAI / DeepSeek / Ollama / 智谱 等全部兼容网关上都能正常工作。
+	if resp.StatusCode == http.StatusBadRequest && (chatReq.Thinking != nil || chatReq.ResponseFormat != nil) {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		bodyStr := string(body)
+		lower := strings.ToLower(bodyStr)
+		if strings.Contains(lower, "thinking") || strings.Contains(lower, "response_format") {
+			_ = resp.Body.Close()
+			if strings.Contains(lower, "thinking") {
+				chatReq.Thinking = nil
+			}
+			if strings.Contains(lower, "response_format") {
+				chatReq.ResponseFormat = nil
+			}
+			resp, err = o.doChatRequest(ctx, chatReq)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+		} else {
+			_ = resp.Body.Close()
+			return nil, nil, nil, fmt.Errorf("ai: upstream status %d: %s", resp.StatusCode, strings.TrimSpace(bodyStr))
+		}
 	}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
@@ -406,4 +440,23 @@ func (o *OpenAITranslator) TranslateStreamWithUsage(ctx context.Context, req Tra
 		}
 	}()
 	return out, errs, usageCh, nil
+}
+
+func (o *OpenAITranslator) doChatRequest(ctx context.Context, chatReq chatRequest) (*http.Response, error) {
+	payload, err := json.Marshal(chatReq)
+	if err != nil {
+		return nil, err
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, o.baseURL+"/chat/completions", bytes.NewReader(payload))
+	if err != nil {
+		return nil, err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Authorization", "Bearer "+o.apiKey)
+	httpReq.Header.Set("Accept", "text/event-stream")
+	resp, err := o.client.Do(httpReq)
+	if err != nil {
+		return nil, fmt.Errorf("ai: upstream request failed: %w", err)
+	}
+	return resp, nil
 }

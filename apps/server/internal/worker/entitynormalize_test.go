@@ -193,3 +193,19 @@ func TestBuildNumberedWindowsSplitsLongChapterPreservingParaIndex(t *testing.T) 
 		t.Errorf("末尾窗口应保留全局段落号 [9]: %q", wins[len(wins)-1])
 	}
 }
+
+func TestParseChapterMentionsV3NamesBackfill(t *testing.T) {
+	src := "达西先生走进了客厅。\n\n伊丽莎白没有看达西，也没有理会他。"
+	chunk := store.TranslationChunk{ChunkIndex: 0, ChapterIndex: 2, SourceText: src}
+	raw := `{"names":["达西先生","达西","伊丽莎白","不存在的幻觉人物"]}`
+	var logs []string
+	cm := parseChapterMentions(raw, chunk, func(msg string, args ...any) {
+		logs = append(logs, msg)
+	})
+	if len(cm.mentions) != 3 {
+		t.Fatalf("mentions = %d, want 3: %+v", len(cm.mentions), cm.mentions)
+	}
+	if len(logs) != 1 {
+		t.Fatalf("expected 1 hallucination log, got %d: %v", len(logs), logs)
+	}
+}

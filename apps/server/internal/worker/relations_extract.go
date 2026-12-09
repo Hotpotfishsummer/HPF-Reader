@@ -17,10 +17,11 @@ import (
 )
 
 const (
-	relationMaxLabelRunes    = 32
-	relationMaxEvidenceRunes = 140
-	relationMultiBoostStep   = 0.03
-	relationMaxConfidence    = 0.98
+	relationMaxLabelRunes      = 32
+	relationMaxEvidenceRunes   = 140
+	relationMultiBoostStep     = 0.03
+	relationMaxConfidence      = 0.98
+	relationChapterConcurrency = 6
 )
 
 var validSemanticRelTypes = map[string]struct{}{
@@ -95,8 +96,9 @@ func (w *Worker) runRelationExtraction(
 		entByID[e.ID] = e
 	}
 
-	// 统计每章出场实体集合（去重）及每个实体的段落位置，用于跳过单人章/无交互窗口。
+	// 统计每章出场实体集合（去重）及每个段落出现的实体，用于跳过单人章和无共现窗口。
 	chapterEntities := map[int]map[string]struct{}{}
+	chapterParaEntities := map[int]map[int]map[string]struct{}{}
 	for _, m := range mentions {
 		if m.EntityID == nil {
 			continue
@@ -110,44 +112,100 @@ func (w *Worker) runRelationExtraction(
 			chapterEntities[m.ChapterIndex] = set
 		}
 		set[*m.EntityID] = struct{}{}
+
+		pMap, ok := chapterParaEntities[m.ChapterIndex]
+		if !ok {
+			pMap = map[int]map[string]struct{}{}
+			chapterParaEntities[m.ChapterIndex] = pMap
+		}
+		pSet, ok := pMap[m.ParaIndex]
+		if !ok {
+			pSet = map[string]struct{}{}
+			pMap[m.ParaIndex] = pSet
+		}
+		pSet[*m.EntityID] = struct{}{}
 	}
 
-	log := w.deps.Logger.With("job_id", job.ID, "book_id", bookID)
-	var allChapterRels []store.Relation
-
+	var relChunks []store.TranslationChunk
 	for _, chunk := range chunks {
-		if ctx.Err() != nil {
-			break
-		}
 		if chunk.Status != "done" || strings.TrimSpace(chunk.SourceText) == "" {
 			continue
 		}
-		entSet := chapterEntities[chunk.ChapterIndex]
-		if len(entSet) < 2 {
+		if len(chapterEntities[chunk.ChapterIndex]) < 2 {
 			continue
 		}
+		relChunks = append(relChunks, chunk)
+	}
+	if len(relChunks) == 0 {
+		return 0, nil
+	}
 
-		// 检查取消状态
-		cur, err := w.deps.Store.GetAIJob(ctx, job.UserID, job.ID)
-		if err == nil && cur.Status == "canceled" {
-			log.Info("job canceled; stopping relation extraction")
+	log := w.deps.Logger.With("job_id", job.ID, "book_id", bookID)
+	var (
+		mu             sync.Mutex
+		allChapterRels []store.Relation
+		hitQuota       bool
+		doneChapters   int
+	)
+	// 全局共享信号量：限制整本书关系抽取的并发请求总数，避免章×窗嵌套并发触发 429 限流。
+	reqSem := make(chan struct{}, relationChapterConcurrency)
+	var wg sync.WaitGroup
+
+	for _, chunk := range relChunks {
+		mu.Lock()
+		stop := hitQuota
+		mu.Unlock()
+		if stop || ctx.Err() != nil {
 			break
 		}
 
-		roster := buildChapterRoster(entSet, entByID)
-		rels, hitQuota, chErr := w.extractChapterRelations(ctx, job, chunk, roster, opts)
-		if chErr != nil {
-			log.Warn("chapter relation extraction failed (continuing)",
-				"chapter", chunk.ChapterIndex, "error", chErr)
-		}
-		if len(rels) > 0 {
-			allChapterRels = append(allChapterRels, rels...)
-		}
-		if hitQuota {
-			log.Info("quota exhausted during relation extraction; saving partial results",
-				"chapter", chunk.ChapterIndex, "relations_so_far", len(allChapterRels))
-			break
-		}
+		wg.Add(1)
+		go func(ch store.TranslationChunk) {
+			defer wg.Done()
+			if ctx.Err() != nil {
+				return
+			}
+			mu.Lock()
+			if hitQuota {
+				mu.Unlock()
+				return
+			}
+			mu.Unlock()
+
+			cur, err := w.deps.Store.GetAIJob(ctx, job.UserID, job.ID)
+			if err == nil && cur.Status == "canceled" {
+				log.Info("job canceled; stopping relation extraction")
+				return
+			}
+
+			roster := buildChapterRoster(chapterEntities[ch.ChapterIndex], entByID)
+			rels, quota, chErr := w.extractChapterRelations(ctx, job, ch, roster, chapterParaEntities[ch.ChapterIndex], reqSem, opts)
+			if chErr != nil {
+				log.Warn("chapter relation extraction failed (continuing)",
+					"chapter", ch.ChapterIndex, "error", chErr)
+			}
+
+			mu.Lock()
+			if len(rels) > 0 {
+				allChapterRels = append(allChapterRels, rels...)
+			}
+			if quota {
+				hitQuota = true
+			}
+			doneChapters++
+			frac := 0.60 + 0.38*float64(doneChapters)/float64(len(relChunks))
+			mu.Unlock()
+
+			if err := w.deps.Store.UpdateAIJobProgress(ctx, job.ID, frac); err != nil {
+				log.Warn("update relation progress failed", "error", err)
+			}
+		}(chunk)
+	}
+	wg.Wait()
+
+	if hitQuota {
+		log.Info("quota exhausted during relation extraction; saving partial results",
+			"relations_so_far", len(allChapterRels))
 	}
 
 	aggregated := aggregateChapterRelations(allChapterRels)
@@ -192,6 +250,8 @@ func (w *Worker) extractChapterRelations(
 	job store.AIJob,
 	chunk store.TranslationChunk,
 	roster []chapterEntityRoster,
+	paraEntities map[int]map[string]struct{},
+	sem chan struct{},
 	opts entityNormalizeOptions,
 ) ([]store.Relation, bool, error) {
 	paras := splitParagraphs(chunk.SourceText)
@@ -199,7 +259,10 @@ func (w *Worker) extractChapterRelations(
 		return nil, false, nil
 	}
 
-	windows := buildNumberedWindows(paras, entityLongChapterThresholdTokens, entityWindowMaxTokens)
+	windows := buildRelationWindows(paras, paraEntities, entityLongChapterThresholdTokens, entityWindowMaxTokens)
+	if len(windows) == 0 {
+		return nil, false, nil
+	}
 	prompt := buildRelationExtractPrompt(roster)
 
 	type winOut struct {
@@ -208,7 +271,6 @@ func (w *Worker) extractChapterRelations(
 		err      error
 	}
 	results := make([]winOut, len(windows))
-	sem := make(chan struct{}, entityWindowConcurrency)
 	var wg sync.WaitGroup
 
 	for idx, winText := range windows {
@@ -283,25 +345,42 @@ func (w *Worker) callRelationExtractWindow(
 		Text:                 numberedText,
 		Model:                opts.Model,
 		SystemPromptOverride: sysPrompt,
+		DisableThinking:      true,
+		JSONMode:             true,
 	}
-	stream, errs, usageCh, err := w.deps.Translator.TranslateStreamWithUsage(ctx, req)
-	if err != nil {
-		return "", ai.Usage{Source: ai.UsageSourceEstimated}, err
+	return w.callStreamWith429Retry(ctx, req)
+}
+
+// buildRelationWindows 按 token 上限切分段落窗口，并跳过不足 2 个不同实体的无交互窗口。
+func buildRelationWindows(
+	paras []string,
+	paraEntities map[int]map[string]struct{},
+	thresholdTokens, windowMaxTokens int,
+) []string {
+	rawWindows := buildNumberedWindows(paras, thresholdTokens, windowMaxTokens)
+	if len(rawWindows) <= 1 || len(paraEntities) == 0 {
+		return rawWindows
 	}
-	var b strings.Builder
-	for part := range stream {
-		b.WriteString(part)
+
+	// 计算每个窗口覆盖的段落区间并统计其中出现的去重实体数。
+	var filtered []string
+	paraIdx := 0
+	for _, win := range rawWindows {
+		lines := strings.Split(win, "\n\n")
+		winEnts := map[string]struct{}{}
+		for range lines {
+			if paraIdx < len(paras) {
+				for eid := range paraEntities[paraIdx] {
+					winEnts[eid] = struct{}{}
+				}
+				paraIdx++
+			}
+		}
+		if len(winEnts) >= 2 {
+			filtered = append(filtered, win)
+		}
 	}
-	streamErr := <-errs
-	usage := <-usageCh
-	if streamErr != nil && !errors.Is(streamErr, context.Canceled) {
-		return "", usage, streamErr
-	}
-	content := strings.TrimSpace(b.String())
-	if content == "" {
-		return "", usage, fmt.Errorf("empty relation extraction content")
-	}
-	return content, usage, nil
+	return filtered
 }
 
 // buildRelationExtractPrompt 构造章节人物关系抽取的 system prompt。
