@@ -127,6 +127,8 @@ export interface WindowCapability {
   isFullscreen?(): Promise<boolean>
   /** 订阅全屏状态变更，返回取消订阅函数 */
   onFullscreenChanged?(listener: (isFs: boolean) => void): () => void
+  /** 在独立窗口中打开人物关系图谱 */
+  openGraphWindow?(bookId: string, maxChapter: number): Promise<void>
 }
 
 /** 内部独立浏览器能力。 */

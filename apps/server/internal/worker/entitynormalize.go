@@ -339,7 +339,7 @@ func (w *Worker) runEntityNormalize(ctx context.Context, job store.AIJob) (norma
 	// 只有看完全书才能把它们归到一组。逐块聚类会产生大量碎片实体，
 	// 后面还要合并，等于把问题复杂化两次。
 	res.DoneChunks = w.countDone(ctx, job.ID)
-	if err := w.finalizeEntities(ctx, job, &res); err != nil {
+	if err := w.finalizeEntities(ctx, job, opts, &res); err != nil {
 		return res, fmt.Errorf("finalize entities: %w", err)
 	}
 
@@ -970,7 +970,7 @@ func splitParagraphs(text string) []string {
 // book_mention.entity_id 有 ON DELETE CASCADE 外键，而 RebuildEntities
 // 会 DELETE 全部旧实体再插入新实体——mention 若先落库，会被级联删掉。
 // 必须先建实体、再挂 mention，顺序反了数据就丢。
-func (w *Worker) finalizeEntities(ctx context.Context, job store.AIJob, res *normalizeResult) error {
+func (w *Worker) finalizeEntities(ctx context.Context, job store.AIJob, opts entityNormalizeOptions, res *normalizeResult) error {
 	log := w.deps.Logger.With("job_id", job.ID)
 	chunks, err := w.deps.Store.ListChunks(ctx, job.ID)
 	if err != nil {
@@ -1008,15 +1008,8 @@ func (w *Worker) finalizeEntities(ctx context.Context, job store.AIJob, res *nor
 	}
 	groups := normalize.Cluster(forms)
 
-	// 转成 RebuildEntities 需要的 [][]string（每组是 norm_key 列表）。
-	autoGroups := make([][]string, 0, len(groups))
-	for _, g := range groups {
-		keys := make([]string, 0, len(g.Members))
-		for _, member := range g.Members {
-			keys = append(keys, normalize.Normalize(member.Surface).NormKey)
-		}
-		autoGroups = append(autoGroups, keys)
-	}
+	// ---- 2.5 全局思考 LLM 语义归一化（全书仅 1 次调用）----
+	autoGroups := w.mergeGroupsWithLLM(ctx, job, opts, groups)
 
 	// ---- 3. 重放用户修正 ----
 	replay, err := w.deps.Store.RebuildEntities(ctx, job.UserID, *job.BookID, autoGroups)

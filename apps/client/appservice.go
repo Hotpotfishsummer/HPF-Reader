@@ -1,6 +1,8 @@
 package main
 
 import (
+	"fmt"
+	"net/url"
 	"os/exec"
 	"runtime"
 
@@ -47,4 +49,26 @@ func (s *AppService) OpenDataDir() error {
 	default:
 		return nil
 	}
+}
+
+// OpenGraphWindow 打开一个独立的人物关系图谱窗口。
+func (s *AppService) OpenGraphWindow(bookID string, maxChapter int) error {
+	if s.app == nil || bookID == "" {
+		return nil
+	}
+	targetURL := fmt.Sprintf("/#/graph/%s?maxChapter=%d", url.PathEscape(bookID), maxChapter)
+	if existing, ok := s.app.Window.GetByName("character-graph"); ok && existing != nil {
+		existing.Close()
+	}
+	win := s.app.Window.NewWithOptions(application.WebviewWindowOptions{
+		Name:             "character-graph",
+		Title:            "人物关系图谱",
+		Width:            1120,
+		Height:           760,
+		BackgroundColour: application.NewRGB(250, 249, 246),
+		URL:              targetURL,
+	})
+	win.Show()
+	win.Focus()
+	return nil
 }

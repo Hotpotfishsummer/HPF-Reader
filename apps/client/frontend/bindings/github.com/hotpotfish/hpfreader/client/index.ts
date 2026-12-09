@@ -16,7 +16,7 @@ export {
     ProxyService
 };
 
-export type {
+export {
     BookSummary,
     DownloadItem,
     ImportBookPayload,

@@ -238,6 +238,9 @@ export default {
     graphCoreOnly: 'Core only',
     graphAllNodes: 'Show all',
     graphSummary: '{nodes} chars · {edges} edges',
+    graphOpenWindow: 'Open in window',
+    graphEmptyChapterWithFull: 'No characters recorded in chapter {n} yet (likely cover or frontmatter), but the full-book graph is ready.',
+    graphViewFullBook: 'View full-book graph',
     graphFilterAll: 'All',
     graphFilterSemantic: 'Semantic only',
     graphRelType: {

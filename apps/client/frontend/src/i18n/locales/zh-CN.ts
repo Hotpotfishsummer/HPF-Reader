@@ -238,6 +238,9 @@ export default {
     graphCoreOnly: '精简核心',
     graphAllNodes: '全部节点',
     graphSummary: '{nodes} 人物 · {edges} 关系',
+    graphOpenWindow: '新窗口打开',
+    graphEmptyChapterWithFull: '当前进度（第 {n} 章，可能为封面或序言）暂未出现已收录人物，全书人物关系图谱已就绪。',
+    graphViewFullBook: '查看全书图谱',
     graphFilterAll: '全部关系',
     graphFilterSemantic: '仅语义关系',
     graphRelType: {

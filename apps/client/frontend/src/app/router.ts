@@ -20,6 +20,11 @@ const routes: RouteRecordRaw[] = [
     props: true,
   },
   {
+    path: '/graph/:bookId',
+    name: 'character-graph',
+    component: () => import('@/features/graph/CharacterGraphView.vue'),
+  },
+  {
     path: '/settings',
     name: 'settings',
     component: () => import('@/features/settings/SettingsView.vue'),

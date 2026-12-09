@@ -72,6 +72,8 @@ export interface GraphStoreState {
   generateProgress: Ref<number>
   /** 是否已成功加载过至少一次（区分"还没加载"与"加载了但为空"）。 */
   loaded: Ref<boolean>
+  /** 全书范围内是否已有图谱数据（用于在封面/序言章节时提示用户可切换"查看全书"）。 */
+  hasFullGraph: Ref<boolean>
   /** 当前过滤用的章节上限（= 当前阅读章节序号）。 */
   maxChapter: Ref<number>
   /** 拉取并应用过滤。 */
@@ -100,6 +102,7 @@ export function useCharacterGraph(
   const generating = ref(false)
   const generateProgress = ref(0)
   const loaded = ref(false)
+  const hasFullGraph = ref(false)
 
   const maxChapter = computed(() => Math.max(0, currentChapter()))
 
@@ -200,6 +203,21 @@ export function useCharacterGraph(
         edges: Array.isArray(res?.edges) ? res.edges : [],
       }
       loaded.value = true
+      if (raw.value.nodes.length > 0) {
+        hasFullGraph.value = true
+      } else if (maxChapter.value < 9999) {
+        // 防剧透探测：仅判断全书是否已生成图谱，不把后期节点放进 raw。
+        try {
+          const full = await client.request<CharacterGraphResponse>(
+            '/v1/books/' + encodeURIComponent(id) + '/character-graph?maxChapter=9999',
+          )
+          hasFullGraph.value = Array.isArray(full?.nodes) && full.nodes.length > 0
+        } catch {
+          hasFullGraph.value = false
+        }
+      } else {
+        hasFullGraph.value = false
+      }
       if (!generating.value) {
         const running = await findActiveJob(id)
         if (running && !disposed && bookId() === id) {
@@ -260,6 +278,7 @@ export function useCharacterGraph(
     generating,
     generateProgress,
     loaded,
+    hasFullGraph,
     maxChapter,
     reload,
     generate,

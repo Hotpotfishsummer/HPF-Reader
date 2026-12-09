@@ -252,6 +252,9 @@ export function createDesktopPlatform(): Platform {
           u3()
         }
       },
+      async openGraphWindow(bookId: string, maxChapter: number): Promise<void> {
+        await AppService.OpenGraphWindow(bookId, maxChapter)
+      },
     },
     browser: {
       async openURL(url: string): Promise<void> {

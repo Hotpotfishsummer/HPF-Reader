@@ -9,7 +9,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 /**
  * DataDir 返回客户端本地数据目录的绝对路径。
@@ -23,6 +23,13 @@ export function DataDir(): $CancellablePromise<string> {
  */
 export function OpenDataDir(): $CancellablePromise<void> {
     return $Call.ByID(3774760905);
+}
+
+/**
+ * OpenGraphWindow 打开一个独立的人物关系图谱窗口。
+ */
+export function OpenGraphWindow(bookID: string, maxChapter: number): $CancellablePromise<void> {
+    return $Call.ByID(3521186694, bookID, maxChapter);
 }
 
 /**

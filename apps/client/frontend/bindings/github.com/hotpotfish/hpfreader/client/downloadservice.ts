@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -25,14 +25,18 @@ export function DeleteDownload(filename: string): $CancellablePromise<void> {
  * ImportToLibrary 将已下载的文件导入到书库中。
  */
 export function ImportToLibrary(filename: string): $CancellablePromise<$models.BookSummary> {
-    return $Call.ByID(342075144, filename);
+    return $Call.ByID(342075144, filename).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * ListDownloads 列出下载目录中的全部电子书文件。
  */
-export function ListDownloads(): $CancellablePromise<$models.DownloadItem[] | null> {
-    return $Call.ByID(1469443066);
+export function ListDownloads(): $CancellablePromise<$models.DownloadItem[]> {
+    return $Call.ByID(1469443066).then(($result: any) => {
+        return $$createType2($result);
+    });
 }
 
 /**
@@ -46,5 +50,12 @@ export function OpenDownloadsFolder(): $CancellablePromise<void> {
  * StartDownload 从指定 URL 下载文件保存到下载目录中。
  */
 export function StartDownload(rawURL: string, customFilename: string): $CancellablePromise<$models.DownloadItem> {
-    return $Call.ByID(1592691179, rawURL, customFilename);
+    return $Call.ByID(1592691179, rawURL, customFilename).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
+
+// Private type creation functions
+const $$createType0 = $models.BookSummary.createFrom;
+const $$createType1 = $models.DownloadItem.createFrom;
+const $$createType2 = $Create.Array($$createType1);

@@ -159,6 +159,10 @@ export function createServerPlatform(options: ServerPlatformOptions): Platform {
       async isMaximized() {
         return false
       },
+      async openGraphWindow(bookId: string, maxChapter: number) {
+        const url = `${window.location.origin}${window.location.pathname}#/graph/${encodeURIComponent(bookId)}?maxChapter=${encodeURIComponent(String(maxChapter))}`
+        window.open(url, '_blank', 'noopener')
+      },
       async toggleFullscreen() {
         if (typeof document !== 'undefined') {
           if (!document.fullscreenElement) {

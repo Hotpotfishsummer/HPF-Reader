@@ -11,7 +11,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -25,5 +25,10 @@ import * as $models from "./models.js";
  * 目标 URL 由前端给出，因此切换服务器地址**不需要**再通知 Go。
  */
 export function RelayTransport(): $CancellablePromise<$models.RelayTransportInfo> {
-    return $Call.ByID(1444734210);
+    return $Call.ByID(1444734210).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
+
+// Private type creation functions
+const $$createType0 = $models.RelayTransportInfo.createFrom;

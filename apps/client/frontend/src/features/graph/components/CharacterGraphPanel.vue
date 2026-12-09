@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Maximize2, Minimize2 } from 'lucide-vue-next'
+import { ExternalLink, Maximize2, Minimize2 } from 'lucide-vue-next'
+import { usePlatform } from '../../../platform'
 import {
   VNetworkGraph,
   type Edges,
@@ -40,11 +41,14 @@ const props = defineProps<{
   bookId: string
   /** 当前阅读章节序号（useFoliateEngine 的 lastLocation.index）。 */
   currentChapterIndex: number
+  /** 独立窗口模式：默认占满视口且隐藏嵌套放大/新窗口按钮。 */
+  standalone?: boolean
 }>()
 
 const { t } = useI18n()
+const platform = usePlatform()
 
-const showAllChapters = ref(false)
+const showAllChapters = ref(props.currentChapterIndex >= 9999)
 const coreOnly = ref(true)
 const expanded = ref(false)
 const relTypeFilter = ref<'all' | 'semantic' | CharacterGraphRelType>('all')
@@ -80,6 +84,16 @@ const availableRelTypes = computed<CharacterGraphRelType[]>(() => {
   return order.filter((rt) => present.has(rt))
 })
 
+async function openStandaloneWindow(): Promise<void> {
+  if (!props.bookId) return
+  if (platform.window.openGraphWindow) {
+    await platform.window.openGraphWindow(props.bookId, effectiveMaxChapter.value)
+    return
+  }
+  expanded.value = true
+}
+
+const isLargeCanvas = computed(() => Boolean(props.standalone) || expanded.value)
 function handleKeydown(e: KeyboardEvent): void {
   if (e.key === 'Escape' && expanded.value) {
     expanded.value = false
@@ -129,7 +143,7 @@ const displayNodes = computed<CharacterGraphNode[]>(() => {
   const ranked = all
     .slice()
     .sort((a, b) => b.chapterCount - a.chapterCount || a.canonical.localeCompare(b.canonical))
-  const limit = expanded.value ? 32 : 20
+  const limit = isLargeCanvas.value ? 36 : 20
   const picked = new Set<string>(semanticIds)
   for (const n of ranked) {
     if (picked.size >= limit) break
@@ -178,8 +192,8 @@ const displayEdges = computed<CharacterGraphEdge[]>(() => {
   // 共现边按置信度降序，每个节点最多保留前 3 条强共现边，总上限 55 条。
   cooccurList.sort((a, b) => b.confidence - a.confidence)
   const degree = new Map<string, number>()
-  const maxPerNode = expanded.value ? 4 : 3
-  const maxTotal = expanded.value ? 80 : 48
+  const maxPerNode = isLargeCanvas.value ? 4 : 3
+  const maxTotal = isLargeCanvas.value ? 80 : 48
   let coCount = 0
   for (const e of cooccurList) {
     if (coCount >= maxTotal) break
@@ -252,16 +266,16 @@ const layoutHandler = new ForceLayout({
   ) =>
     d3
       .forceSimulation(nodes)
-      .force('charge', d3Force.forceManyBody().strength(-360))
+      .force('charge', d3Force.forceManyBody().strength(isLargeCanvas.value ? -650 : -360))
       .force(
         'link',
         d3Force
           .forceLink<ForceNodeDatum, ForceEdgeDatum>(edges)
           .id((d) => d.id)
-          .distance(135),
+          .distance(isLargeCanvas.value ? 185 : 135),
       )
       .force('center', d3Force.forceCenter())
-      .force('collide', d3Force.forceCollide(38)),
+      .force('collide', d3Force.forceCollide(isLargeCanvas.value ? 52 : 38)),
 })
 
 const hoveredNodeId = ref<string | null>(null)
@@ -320,10 +334,16 @@ const configs = reactive<UserConfigs>({
     hover: { color: 'var(--color-accent)', width: 2.5 },
     selectable: true,
     label: {
-      fontSize: 9,
+      fontSize: 10,
       color: 'var(--color-text-secondary)',
       margin: 2,
       padding: 2,
+      background: {
+        visible: true,
+        color: 'var(--color-surface)',
+        padding: { vertical: 1, horizontal: 4 },
+        borderRadius: 4,
+      },
     },
     marker: {
       target: {
@@ -420,18 +440,20 @@ const isEmpty = computed(
 </script>
 
 <template>
-  <Teleport to="body" :disabled="!expanded">
+  <Teleport to="body" :disabled="!expanded || Boolean(props.standalone)">
     <div
-      v-if="expanded"
-      class="fixed inset-0 z-40 bg-black/50 backdrop-blur-[1px]"
+      v-if="expanded && !props.standalone"
+      class="fixed inset-0 z-40 bg-black/55 backdrop-blur-[2px]"
       @click="expanded = false"
     />
     <div
       data-testid="character-graph-panel"
       :class="
-        expanded
-          ? 'fixed inset-4 z-50 flex flex-col rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-base)] p-4 shadow-2xl'
-          : 'flex h-full flex-col'
+        props.standalone
+          ? 'flex h-full w-full flex-col bg-[var(--color-surface)] p-4'
+          : expanded
+            ? 'fixed inset-4 z-50 flex flex-col rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface)] p-4 shadow-2xl'
+            : 'flex h-full flex-col bg-[var(--color-surface)]'
       "
     >
       <!-- 顶部：当前进度 + 精简/全书/放大控制 -->
@@ -481,6 +503,18 @@ const isEmpty = computed(
             {{ t('reader.graphRegenerate') }}
           </button>
           <button
+            v-if="!props.standalone && props.bookId !== ''"
+            type="button"
+            data-testid="graph-open-window"
+            :aria-label="t('reader.graphOpenWindow')"
+            :title="t('reader.graphOpenWindow')"
+            class="rounded border border-[var(--color-border-subtle)] p-1 text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]"
+            @click="openStandaloneWindow()"
+          >
+            <ExternalLink aria-hidden="true" class="h-3.5 w-3.5" />
+          </button>
+          <button
+            v-if="!props.standalone"
             type="button"
             data-testid="graph-toggle-expand"
             :aria-label="expanded ? t('reader.graphCollapse') : t('reader.graphExpand')"
@@ -560,26 +594,50 @@ const isEmpty = computed(
       {{ graph.error.value }}
     </p>
 
-    <!-- 空态：后端还没抽出实体是正常情况，提供一键生成按钮 -->
+    <!-- 空态：区分「封面/序言暂无人名但全书已有图谱」与「尚未生成图谱」 -->
     <div
       v-if="isEmpty"
       data-testid="graph-empty"
       class="flex flex-1 flex-col items-center justify-center gap-3 px-4 py-8 text-center text-xs leading-relaxed text-[var(--color-text-tertiary)]"
     >
-      <p>{{ t('reader.graphEmpty') }}</p>
-      <button
-        type="button"
-        data-testid="graph-generate"
-        :disabled="graph.generating.value"
-        class="rounded-md bg-[var(--color-accent)] px-3 py-1.5 text-xs font-medium text-white shadow-sm transition hover:opacity-90 disabled:opacity-50"
-        @click="graph.generate()"
-      >
-        {{
-          graph.generating.value
-            ? t('reader.graphGenerating', { n: graph.generateProgress.value })
-            : t('reader.graphGenerate')
-        }}
-      </button>
+      <template v-if="graph.hasFullGraph.value && !showAllChapters">
+        <p>{{ t('reader.graphEmptyChapterWithFull', { n: graph.maxChapter.value + 1 }) }}</p>
+        <div class="flex flex-wrap items-center justify-center gap-2">
+          <button
+            type="button"
+            data-testid="graph-view-full-book"
+            class="rounded-md bg-[var(--color-accent)] px-3 py-1.5 text-xs font-medium text-white shadow-sm transition hover:opacity-90"
+            @click="showAllChapters = true"
+          >
+            {{ t('reader.graphViewFullBook') }}
+          </button>
+          <button
+            type="button"
+            data-testid="graph-regenerate-empty"
+            :disabled="graph.generating.value"
+            class="rounded-md border border-[var(--color-border-subtle)] px-3 py-1.5 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] disabled:opacity-50"
+            @click="graph.generate()"
+          >
+            {{ t('reader.graphRegenerate') }}
+          </button>
+        </div>
+      </template>
+      <template v-else>
+        <p>{{ t('reader.graphEmpty') }}</p>
+        <button
+          type="button"
+          data-testid="graph-generate"
+          :disabled="graph.generating.value"
+          class="rounded-md bg-[var(--color-accent)] px-3 py-1.5 text-xs font-medium text-white shadow-sm transition hover:opacity-90 disabled:opacity-50"
+          @click="graph.generate()"
+        >
+          {{
+            graph.generating.value
+              ? t('reader.graphGenerating', { n: graph.generateProgress.value })
+              : t('reader.graphGenerate')
+          }}
+        </button>
+      </template>
     </div>
 
     <div v-else class="relative min-h-0 flex-1">

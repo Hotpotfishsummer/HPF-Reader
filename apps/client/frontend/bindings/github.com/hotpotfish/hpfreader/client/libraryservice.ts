@@ -12,7 +12,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -36,7 +36,9 @@ export function GetProgress(id: string): $CancellablePromise<string> {
  * ImportBook 把一个本地文件导入书库；按内容哈希去重（重复导入返回已有条目）。
  */
 export function ImportBook(path: string): $CancellablePromise<$models.BookSummary> {
-    return $Call.ByID(2761313406, path);
+    return $Call.ByID(2761313406, path).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
@@ -46,21 +48,27 @@ export function ImportBook(path: string): $CancellablePromise<$models.BookSummar
  * 重复内容直接返回已有条目，**不重复写文件、不覆盖已有元数据**。
  */
 export function ImportBookBytes(payload: $models.ImportBookPayload): $CancellablePromise<$models.BookSummary> {
-    return $Call.ByID(1942261093, payload);
+    return $Call.ByID(1942261093, payload).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * ImportBookWithDialog 打开文件选择框并直接把选中的书导入书库。
  */
 export function ImportBookWithDialog(): $CancellablePromise<$models.BookSummary> {
-    return $Call.ByID(2968186058);
+    return $Call.ByID(2968186058).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * ListBooks 返回全部书库条目（新加入的排在前面）。
  */
-export function ListBooks(): $CancellablePromise<$models.BookSummary[] | null> {
-    return $Call.ByID(2757075636);
+export function ListBooks(): $CancellablePromise<$models.BookSummary[]> {
+    return $Call.ByID(2757075636).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
 
 /**
@@ -73,8 +81,10 @@ export function PickBookFile(): $CancellablePromise<string> {
 /**
  * ReadBookBytes 读取书籍原始字节（供前端交给 foliate-js 渲染）。
  */
-export function ReadBookBytes(id: string): $CancellablePromise<string | null> {
-    return $Call.ByID(785340318, id);
+export function ReadBookBytes(id: string): $CancellablePromise<string> {
+    return $Call.ByID(785340318, id).then(($result: any) => {
+        return $Create.ByteSlice($result);
+    });
 }
 
 /**
@@ -83,3 +93,7 @@ export function ReadBookBytes(id: string): $CancellablePromise<string | null> {
 export function SaveProgress(id: string, locator: string): $CancellablePromise<void> {
     return $Call.ByID(515727124, id, locator);
 }
+
+// Private type creation functions
+const $$createType0 = $models.BookSummary.createFrom;
+const $$createType1 = $Create.Array($$createType0);

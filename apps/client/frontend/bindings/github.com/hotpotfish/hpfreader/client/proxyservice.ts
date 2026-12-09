@@ -8,7 +8,7 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
-import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wailsio/runtime";
+import { Call as $Call, CancellablePromise as $CancellablePromise, Create as $Create } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -25,14 +25,18 @@ export function Close(): $CancellablePromise<void> {
  * DetectSystemProxy 尝试自动读取操作系统的系统代理配置（Windows 注册表或环境变量）。
  */
 export function DetectSystemProxy(): $CancellablePromise<$models.ProxyConfig> {
-    return $Call.ByID(2522427873);
+    return $Call.ByID(2522427873).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
  * GetConfig 返回当前代理配置。
  */
 export function GetConfig(): $CancellablePromise<$models.ProxyConfig> {
-    return $Call.ByID(965896545);
+    return $Call.ByID(965896545).then(($result: any) => {
+        return $$createType0($result);
+    });
 }
 
 /**
@@ -53,5 +57,11 @@ export function SaveConfig(cfg: $models.ProxyConfig): $CancellablePromise<void> 
  * TestProxy 测试指定配置的代理连通性。
  */
 export function TestProxy(cfg: $models.ProxyConfig): $CancellablePromise<$models.ProxyTestResult> {
-    return $Call.ByID(2781635967, cfg);
+    return $Call.ByID(2781635967, cfg).then(($result: any) => {
+        return $$createType1($result);
+    });
 }
+
+// Private type creation functions
+const $$createType0 = $models.ProxyConfig.createFrom;
+const $$createType1 = $models.ProxyTestResult.createFrom;
