@@ -1131,9 +1131,16 @@ async function resolveOpenProgress(bookId: string, hash: string | null): Promise
 
   // 已登录时先跑一次完整同步（推 outbox + 拉到 head），保证投影是新鲜的：
   // 否则刚登录 / 刚换设备时 engine.local 还是空的，云端进度会被漏掉。
+  // 必须设超时上限（2.5s）：弱网或服务端卡顿时不能阻塞本地开书，超时后直接用本地进度继续。
   if (isLoggedIn()) {
     try {
-      await resolveEngine()?.run()
+      const syncEngine = resolveEngine()
+      if (syncEngine) {
+        await Promise.race([
+          syncEngine.run(),
+          new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+        ])
+      }
     } catch (error) {
       // 离线是正常情况：用现有投影 + 本地缓存继续。
       console.warn('[reader] 打开前同步失败，使用本地/现有投影', error)
@@ -1204,6 +1211,11 @@ async function loadBook(): Promise<void> {
   } catch (error) {
     loading.value = false
     failed.value = error instanceof Error ? error.message : String(error)
+  } finally {
+    // 兜底：若 openBytes 因竞态或宿主未就绪提前返回而未触发 onReady，不能永久卡在"正在排版..."。
+    if (loading.value && !failed.value) {
+      loading.value = false
+    }
   }
 }
 
