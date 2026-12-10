@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"time"
 
@@ -188,14 +187,10 @@ func (s *Store) CheckGlobalAICallBudget(ctx context.Context, limit int) error {
 	}
 }
 
-// Reserve 在**进入流式之前**原子地预扣一次调用与若干 token 额度。
+// Reserve 在进入流式或后台任务前原子地记录一次调用与预估 token 用量（跨月自动归零）。
 //
-// 这是整个闸门的关键：判定与累加在同一条 UPDATE 里完成，并发请求靠行锁串行化，
-// 因此不会出现「10 个请求都读到 used=2、全部判定通过」的超发。
-//
-// 返回预扣后的配额快照（调用方可用它算出剩余额度）；配额不足时返回 *ErrQuotaExceeded。
-//
-// 两个维度都要过：任一超限即拒绝。
+// 已移除每用户月度 AI 调用次数与 token 预算上限拦截：只做用量记账，不再因配额耗尽拒绝请求。
+// 若用户不存在则返回 ErrNotFound。
 func (s *Store) Reserve(ctx context.Context, userID string, estimatedTokens int64) (QuotaSnapshot, error) {
 	if estimatedTokens < 0 {
 		estimatedTokens = 0
@@ -208,28 +203,8 @@ func (s *Store) Reserve(ctx context.Context, userID string, estimatedTokens int6
             updated_at = now()
         FROM (SELECT ai_period_for(now()) AS period) p
         WHERE u.id = $1
-          AND (CASE WHEN u.ai_period_start <> p.period THEN 0 ELSE u.ai_calls_used END) + 1 <= u.quota_ai_calls
-          AND (CASE WHEN u.ai_period_start <> p.period THEN 0 ELSE u.ai_tokens_used END) + $2 <= u.quota_ai_tokens
         RETURNING `+quotaColumns, userID, estimatedTokens)
-	q, err := scanQuota(row)
-	if err == nil {
-		return q, nil
-	}
-	if !errors.Is(err, ErrNotFound) {
-		// 真·数据库错误：不能悄悄放行，否则闸门形同虚设。
-		return QuotaSnapshot{}, err
-	}
-	// 没有更新到行，有两种可能：用户不存在，或配额不足。必须分清：
-	// 前者是 404，后者是 429，混在一起会让客户端做出完全错误的反应。
-	snap, selErr := s.GetQuota(ctx, userID)
-	if selErr != nil {
-		return QuotaSnapshot{}, selErr // 用户不存在 → ErrNotFound
-	}
-	// 重新判定，指出到底是哪个维度超了。
-	if snap.CallsUsed+1 > snap.CallsQuota {
-		return snap, &ErrQuotaExceeded{Dimension: "calls", Limit: snap.CallsQuota, Used: snap.CallsUsed, ResetAt: snap.ResetAt}
-	}
-	return snap, &ErrQuotaExceeded{Dimension: "tokens", Limit: snap.TokensQuota, Used: snap.TokensUsed, ResetAt: snap.ResetAt}
+	return scanQuota(row)
 }
 
 // GetQuota 读取用户当前周期的配额状态（跨月时返回重置后的视图，但不写库）。
