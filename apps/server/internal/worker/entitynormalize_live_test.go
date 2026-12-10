@@ -75,7 +75,7 @@ func TestEntityExtractLiveGateway(t *testing.T) {
 			ChapterIndex: ch.Index,
 			SourceText:   ch.Text(),
 		}
-		raw, usage, err := w.extractChapterMentions(ctx, chunk, opts)
+		raw, usage, err := w.extractChapterMentions(ctx, chunk, nil, opts)
 		if err != nil {
 			t.Fatalf("chapter %d extractChapterMentions failed: %v", ch.Index, err)
 		}

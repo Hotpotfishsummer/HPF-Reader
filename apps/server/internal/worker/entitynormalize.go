@@ -32,7 +32,7 @@ type entityNormalizeOptions struct {
 // 与 translate 的 promptVersion 同一理由：prompt 措辞或输出 schema 变了，
 // 旧的抽取结果就不能复用（schema 不同，解析逻辑也不同）。
 // 改动 buildEntityExtractPrompt 或 mentionExtraction 的字段时必须递增。
-const entityPromptVersion = "entity-extract-v3"
+const entityPromptVersion = "entity-extract-v4"
 
 // entityWindowMaxTokens 是超长章在 extractChapterMentions 内部分窗的 token 上限。
 // 当单章超过 entityLongChapterThresholdTokens 时，按段落窗口切分并保留全局 para_index，
@@ -58,7 +58,8 @@ const maxExtractAttempts = 3
 // 全部由服务端在内存中确定性扫描回填，速度快一个量级且零漏段。
 // 保留 Mentions 字段以兼容历史块数据与既有单测。
 type mentionExtraction struct {
-	Names    []string `json:"names,omitempty"`
+	Names    []string   `json:"names,omitempty"`
+	SameAs   [][]string `json:"same_as,omitempty"`
 	Mentions []struct {
 		Surface   string `json:"surface"`
 		ParaIndex int    `json:"para_index"`
@@ -68,6 +69,7 @@ type mentionExtraction struct {
 // chapterMentions 是一章解析后的结构化结果（落库前的内存形态）。
 type chapterMentions struct {
 	mentions []store.Mention
+	sameAs   [][]string
 }
 
 // runEntityNormalize 真正执行实体抽取：LLM 按章抽取 → 确定性聚类 → 重放用户修正 → mention 落库。
@@ -157,7 +159,8 @@ func (w *Worker) runEntityNormalize(ctx context.Context, job store.AIJob) (norma
 		canceled   bool
 		progressMu sync.Mutex
 	)
-	sem := make(chan struct{}, entityChapterConcurrency)
+	// 全局共享信号量：限制整本书第一阶段同时在途的 LLM 请求数，避免章×窗嵌套并发触发 429 限流。
+	reqSem := make(chan struct{}, entityChapterConcurrency)
 	var wg sync.WaitGroup
 
 	for _, chunk := range todo {
@@ -171,8 +174,6 @@ func (w *Worker) runEntityNormalize(ctx context.Context, job store.AIJob) (norma
 		wg.Add(1)
 		go func(ch store.TranslationChunk) {
 			defer wg.Done()
-			sem <- struct{}{}
-			defer func() { <-sem }()
 
 			for attempt := ch.Attempt; attempt < maxExtractAttempts; attempt++ {
 				if ctx.Err() != nil {
@@ -251,7 +252,7 @@ func (w *Worker) runEntityNormalize(ctx context.Context, job store.AIJob) (norma
 				ch.Attempt++
 
 				started := time.Now()
-				rawJSON, usage, exErr := w.extractChapterMentions(ctx, ch, opts)
+				rawJSON, usage, exErr := w.extractChapterMentions(ctx, ch, reqSem, opts)
 				elapsed := time.Since(started)
 				w.settleEntityChunk(ctx, job, ch, reserve, usage, exErr)
 
@@ -461,7 +462,7 @@ func entityChunkInputHash(ch booktext.Chapter, opts entityNormalizeOptions) stri
 //  4. 空章容错：仅当正文字数 > entityEmptyChapterMinRunes 且返回 0 个 mention 时判可重试失败，
 //     版权页/目录/题记等短章合法返回 {"mentions":[]}。
 func (w *Worker) extractChapterMentions(ctx context.Context, chunk store.TranslationChunk,
-	opts entityNormalizeOptions) (string, ai.Usage, error) {
+	sem chan struct{}, opts entityNormalizeOptions) (string, ai.Usage, error) {
 	if w.deps.Translator == nil {
 		return "", ai.Usage{}, fmt.Errorf("no translator configured")
 	}
@@ -477,7 +478,9 @@ func (w *Worker) extractChapterMentions(ctx context.Context, chunk store.Transla
 		err      error
 	}
 	results := make([]winOut, len(windows))
-	sem := make(chan struct{}, entityWindowConcurrency)
+	if sem == nil {
+		sem = make(chan struct{}, entityWindowConcurrency)
+	}
 	var wg sync.WaitGroup
 	for idx, winText := range windows {
 		wg.Add(1)
@@ -517,6 +520,22 @@ func (w *Worker) extractChapterMentions(ctx context.Context, chunk store.Transla
 			if _, ok := seenNames[name]; !ok {
 				seenNames[name] = struct{}{}
 				merged.Names = append(merged.Names, name)
+			}
+		}
+		for _, grp := range r.mentions.SameAs {
+			var cleanGrp []string
+			for _, gName := range grp {
+				gName = strings.TrimSpace(gName)
+				if gName != "" {
+					cleanGrp = append(cleanGrp, gName)
+					if _, ok := seenNames[gName]; !ok {
+						seenNames[gName] = struct{}{}
+						merged.Names = append(merged.Names, gName)
+					}
+				}
+			}
+			if len(cleanGrp) >= 2 {
+				merged.SameAs = append(merged.SameAs, cleanGrp)
 			}
 		}
 		merged.Mentions = append(merged.Mentions, r.mentions.Mentions...)
@@ -667,22 +686,23 @@ func addUsage(a, b ai.Usage) ai.Usage {
 
 // buildEntityExtractPrompt 构造实体抽取的 system prompt。
 //
-// v3 设计要点：
-// 只要求 LLM 输出本章出现过的去重人名数组（{"names":[...]}），
-// 不再要求逐段重复输出 para_index——坐标全部由 Go 服务端确定性扫描回填，
-// 输出 token 减少 10 倍以上，大幅提速。
+// v4 设计要点：
+//   1. 输出本章去重人名数组（names），由 Go 确定性扫描回填坐标；
+//   2. 顺手输出本章正文里明确指代同一人物的别名组（same_as），为后续全局证据对齐提供章内共指票数。
 func buildEntityExtractPrompt() string {
 	var sys strings.Builder
 	sys.WriteString("You are an entity extraction engine for an e-book reader. ")
-	sys.WriteString("Extract all UNIQUE person names (character names, nicknames, titled names) that appear in the text. ")
+	sys.WriteString("Extract all UNIQUE person names (character names, nicknames, titled names) that appear in the text, ")
+	sys.WriteString("and group names that CLEARLY refer to the SAME character within this text into \"same_as\". ")
 	sys.WriteString("Output ONLY a JSON object, with no explanations and no markdown fences.")
-	sys.WriteString("\nSchema: {\"names\":[\"<exact name as it appears>\"]}")
+	sys.WriteString("\nSchema: {\"names\":[\"<exact name as it appears>\"],\"same_as\":[[\"<name1>\",\"<name2>\"]]}")
 	sys.WriteString("\nRules:")
 	sys.WriteString("\n- Each entry in \"names\" must be an EXACT substring from the text (do not normalize, translate, or complete it).")
 	sys.WriteString("\n- List each distinct surface form only ONCE (deduplicate).")
+	sys.WriteString("\n- In \"same_as\", include arrays of 2+ names from \"names\" ONLY when this text clearly shows they are the same person (e.g. full name + nickname, Chinese + English name, surname + title like 史迪尔小姐 & 安娜).")
 	sys.WriteString("\n- Do NOT include places, organizations, objects, pronouns, generic kinship terms alone (e.g. mom, dad, 妈妈, 老爸), or standalone honorifics/roles (e.g. 先生, 小姐, 女侍).")
 	sys.WriteString("\n- Do NOT include real-world historical/literary references (e.g. Bach, Bluebeard) unless they are active characters in the story.")
-	sys.WriteString("\n- If the text contains no character names, output {\"names\":[]}.")
+	sys.WriteString("\n- If the text contains no character names, output {\"names\":[],\"same_as\":[]}.")
 	return sys.String()
 }
 
@@ -733,7 +753,9 @@ func parseChapterMentions(raw string, chunk store.TranslationChunk, log func(msg
 		return chapterMentions{}
 	}
 	paras := splitParagraphs(chunk.SourceText)
-	out := chapterMentions{}
+	out := chapterMentions{
+		sameAs: ext.SameAs,
+	}
 
 	// v3 路径：LLM 只返回去重人名列表 names，由服务端在全章段落中确定性扫描回填坐标。
 	if len(ext.Names) > 0 {
@@ -977,8 +999,9 @@ func (w *Worker) finalizeEntities(ctx context.Context, job store.AIJob, opts ent
 		return fmt.Errorf("list chunks: %w", err)
 	}
 
-	// ---- 1. 汇总全部 mention ----
+	// ---- 1. 汇总全部 mention 与章内 same_as 共指线索 ----
 	var all []store.Mention
+	var allSameAs [][]string
 	for _, c := range chunks {
 		if c.Status != "done" || c.OutputText == nil {
 			continue // skipped / failed 的块不参与（failed 已在循环里判失败）
@@ -987,6 +1010,7 @@ func (w *Worker) finalizeEntities(ctx context.Context, job store.AIJob, opts ent
 			log.Warn(msg, args...)
 		})
 		all = append(all, cm.mentions...)
+		allSameAs = append(allSameAs, cm.sameAs...)
 	}
 	if len(all) == 0 {
 		// 整本书一个 mention 都没有：可能是全 skipped（空书）或全部幻觉被过滤。
@@ -1008,11 +1032,11 @@ func (w *Worker) finalizeEntities(ctx context.Context, job store.AIJob, opts ent
 	}
 	groups := normalize.Cluster(forms)
 
-	// ---- 2.5 全局思考 LLM 语义归一化（全书仅 1 次调用）----
-	autoGroups := w.mergeGroupsWithLLM(ctx, job, opts, groups)
+	// ---- 2.5 全局思考 LLM 证据驱动语义归一化（全书仅 1 次调用）----
+	autoGroups, preferredCanonicals := w.mergeGroupsWithLLM(ctx, job, opts, groups, chunks, all, allSameAs)
 
 	// ---- 3. 重放用户修正 ----
-	replay, err := w.deps.Store.RebuildEntities(ctx, job.UserID, *job.BookID, autoGroups)
+	replay, err := w.deps.Store.RebuildEntitiesWithCanonicals(ctx, job.UserID, *job.BookID, autoGroups, preferredCanonicals)
 	if err != nil {
 		return fmt.Errorf("rebuild entities: %w", err)
 	}

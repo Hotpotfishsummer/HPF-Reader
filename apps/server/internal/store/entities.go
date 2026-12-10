@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/hpf-reader/hpf-reader/apps/server/internal/corrections"
@@ -137,13 +138,32 @@ func (s *Store) listEntityMembers(ctx context.Context, entityID string) ([]Entit
 //
 // 第 3 步是关键：不写负样本对，下次重跑时自动聚类又会把用户拆开的合回去。
 func (s *Store) RebuildEntities(ctx context.Context, userID, bookID string, autoGroups [][]string) (corrections.ReplayResult, error) {
+	return s.RebuildEntitiesWithCanonicals(ctx, userID, bookID, autoGroups, nil)
+}
+
+// RebuildEntitiesWithCanonicals 与 RebuildEntities 相同，但允许调用方传入
+// normKey -> 推荐展示名（如全局思考 LLM 选出的主名「安娜」「克里斯钦」），
+// 在未被用户显式 OpRename 覆盖时替换默认的字典序首成员。
+func (s *Store) RebuildEntitiesWithCanonicals(
+	ctx context.Context,
+	userID, bookID string,
+	autoGroups [][]string,
+	preferred map[string]string,
+) (corrections.ReplayResult, error) {
 	events, err := s.ListCorrections(ctx, bookID)
 	if err != nil {
 		return corrections.ReplayResult{}, fmt.Errorf("list corrections: %w", err)
 	}
 	ce := make([]corrections.Event, 0, len(events))
+	userRenamedKeys := map[string]bool{}
 	for _, ev := range events {
 		ce = append(ce, corrections.Event{Seq: ev.Seq, Op: ev.Op, Payload: ev.Payload})
+		if ev.Op == corrections.OpRename {
+			var p corrections.RenamePayload
+			if err := json.Unmarshal(ev.Payload, &p); err == nil && p.Key != "" {
+				userRenamedKeys[p.Key] = true
+			}
+		}
 	}
 
 	res, err := corrections.Replay(autoGroups, ce)
@@ -164,10 +184,29 @@ func (s *Store) RebuildEntities(ctx context.Context, userID, bookID string, auto
 
 	// 转成实体行并整体替换。
 	ents := make([]Entity, 0, len(res.Entities))
-	for _, e := range res.Entities {
+	for i, e := range res.Entities {
+		canonical := e.Canonical
+		if len(preferred) > 0 && !e.Locked {
+			hasUserRename := false
+			for _, m := range e.Members {
+				if userRenamedKeys[m] {
+					hasUserRename = true
+					break
+				}
+			}
+			if !hasUserRename {
+				for _, m := range e.Members {
+					if pref := preferred[m]; pref != "" {
+						canonical = pref
+						break
+					}
+				}
+			}
+		}
+		res.Entities[i].Canonical = canonical
 		ent := Entity{
 			BookID: bookID, UserID: userID,
-			Canonical: e.Canonical, Kind: "person",
+			Canonical: canonical, Kind: "person",
 			Locked: e.Locked, FromUser: e.FromUser,
 		}
 		for _, m := range e.Members {
