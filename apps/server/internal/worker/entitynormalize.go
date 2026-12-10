@@ -57,9 +57,50 @@ const maxExtractAttempts = 3
 // 输出 token 从数百降到几十；段落号（para_index）与字符区间（char_start/char_end）
 // 全部由服务端在内存中确定性扫描回填，速度快一个量级且零漏段。
 // 保留 Mentions 字段以兼容历史块数据与既有单测。
+// tolerantStringMatrix 容忍 LLM 在 same_as 中偶发输出多层嵌套数组或混入非字符串元素，
+// 避免单个辅助字段格式抖动导致整章抽取重跑。
+type tolerantStringMatrix [][]string
+
+func (m *tolerantStringMatrix) UnmarshalJSON(data []byte) error {
+	var normal [][]string
+	if err := json.Unmarshal(data, &normal); err == nil {
+		*m = normal
+		return nil
+	}
+	var rawGroups []any
+	if err := json.Unmarshal(data, &rawGroups); err != nil {
+		// 非数组（如 null / 字符串 / 对象）直接忽略 same_as，不影响 names 主数据。
+		*m = nil
+		return nil
+	}
+	var out [][]string
+	for _, g := range rawGroups {
+		var flat []string
+		collectStrings(g, &flat)
+		if len(flat) >= 2 {
+			out = append(out, flat)
+		}
+	}
+	*m = out
+	return nil
+}
+
+func collectStrings(v any, dst *[]string) {
+	switch x := v.(type) {
+	case string:
+		if s := strings.TrimSpace(x); s != "" {
+			*dst = append(*dst, s)
+		}
+	case []any:
+		for _, item := range x {
+			collectStrings(item, dst)
+		}
+	}
+}
+
 type mentionExtraction struct {
-	Names    []string   `json:"names,omitempty"`
-	SameAs   [][]string `json:"same_as,omitempty"`
+	Names    []string             `json:"names,omitempty"`
+	SameAs   tolerantStringMatrix `json:"same_as,omitempty"`
 	Mentions []struct {
 		Surface   string `json:"surface"`
 		ParaIndex int    `json:"para_index"`

@@ -47,10 +47,21 @@ var identityCueTokens = []string{
 	"Mr", "Mrs", "Miss", "Ms", "Dr",
 }
 
+const (
+	// entityClusterThinkTimeout 限制全局思考模式的最大等待时间，防止模型陷入超长思维链拖满 5 分钟 HTTP 超时。
+	entityClusterThinkTimeout = 90 * time.Second
+	// entityClusterFastTimeout 思考模式超时或失败后，自动降级为带完整证据卡的非思考模式的超时上限。
+	entityClusterFastTimeout = 60 * time.Second
+)
+
 // mergeGroupsWithLLM 在确定性预聚类后，结合「章内 same_as 共指票数 + 原文上下文证据卡 + 共现邻居」，
-// 用一次带思考模式的全局 LLM 调用按分组 ID（G1..GN）完成实体对齐与去噪。
+// 用带思考预算的全局 LLM 调用按分组 ID（G1..GN）完成实体对齐与去噪。
 //
-// 全书仅调用 1 次；若上游不可用或解析失败，自动回退为原始确定性聚类结果。
+// 两级容错策略：
+//  1. 优先用中等思考强度（ReasoningEffort: "medium"）在 90s 内完成精细证据推理；
+//  2. 若思考模式超时、上游报错或 JSON 异常，自动降级重试 1 次带完整证据卡的快速非思考模式（DisableThinking: true, 60s），
+//     避免静默回退为完全未合并的原始规则分组；
+//  3. 仅当两级调用均失败时才回退为原始确定性聚类结果。
 func (w *Worker) mergeGroupsWithLLM(
 	ctx context.Context,
 	job store.AIJob,
@@ -69,45 +80,67 @@ func (w *Worker) mergeGroupsWithLLM(
 	prompt := buildEntityClusterPrompt()
 	input := formatEvidenceCardsForLLM(cards, votes)
 
-	if err := w.checkGlobalBudget(ctx); err != nil {
-		log.Warn("skipping LLM entity cluster due to global budget", "error", err)
-		return groupsToNormKeys(groups), defaultPreferredCanonicals(groups)
+	type clusterAttempt struct {
+		mode            string
+		disableThinking bool
+		reasoningEffort string
+		timeout         time.Duration
 	}
-	reserve := int64(ai.EstimateTokens(prompt)+ai.EstimateTokens(input)) + 1536
-	if _, err := w.deps.Store.Reserve(ctx, job.UserID, reserve); err != nil {
-		log.Warn("skipping LLM entity cluster due to quota", "error", err)
-		return groupsToNormKeys(groups), defaultPreferredCanonicals(groups)
-	}
-
-	req := ai.TranslateRequest{
-		Text:                 input,
-		Model:                opts.Model,
-		SystemPromptOverride: prompt,
-		// 全局人名归一化全书仅调 1 次，刻意开启思考模式（DisableThinking: false）以保证证据推理准确率。
-		DisableThinking: false,
-		JSONMode:        true,
+	attempts := []clusterAttempt{
+		{mode: "thinking-medium", disableThinking: false, reasoningEffort: "medium", timeout: entityClusterThinkTimeout},
+		{mode: "fast-fallback", disableThinking: true, reasoningEffort: "", timeout: entityClusterFastTimeout},
 	}
 
-	started := time.Now()
-	raw, usage, err := w.callStreamWith429Retry(ctx, req)
-	w.settleEntityChunk(ctx, job, store.TranslationChunk{ChunkIndex: -1}, reserve, usage, err)
-	if err != nil {
-		log.Warn("LLM entity cluster failed; falling back to deterministic groups",
-			"error", err, "elapsed", time.Since(started).String())
-		return groupsToNormKeys(groups), defaultPreferredCanonicals(groups)
+	for _, att := range attempts {
+		if ctx.Err() != nil {
+			break
+		}
+		if err := w.checkGlobalBudget(ctx); err != nil {
+			log.Warn("skipping LLM entity cluster due to global budget", "mode", att.mode, "error", err)
+			break
+		}
+		reserve := int64(ai.EstimateTokens(prompt)+ai.EstimateTokens(input)) + 1536
+		if _, err := w.deps.Store.Reserve(ctx, job.UserID, reserve); err != nil {
+			log.Warn("skipping LLM entity cluster due to quota", "mode", att.mode, "error", err)
+			break
+		}
+
+		req := ai.TranslateRequest{
+			Text:                 input,
+			Model:                opts.Model,
+			SystemPromptOverride: prompt,
+			DisableThinking:      att.disableThinking,
+			ReasoningEffort:      att.reasoningEffort,
+			JSONMode:             true,
+		}
+
+		started := time.Now()
+		attemptCtx, cancel := context.WithTimeout(ctx, att.timeout)
+		raw, usage, err := w.callStreamWith429Retry(attemptCtx, req)
+		cancel()
+		w.settleEntityChunk(ctx, job, store.TranslationChunk{ChunkIndex: -1}, reserve, usage, err)
+		if err != nil {
+			log.Warn("LLM entity cluster attempt failed",
+				"mode", att.mode, "error", err, "elapsed", time.Since(started).String())
+			continue
+		}
+
+		merged, preferred, parseErr := applyLLMEntityCluster(raw, groups, cards)
+		if parseErr != nil {
+			log.Warn("LLM entity cluster JSON invalid",
+				"mode", att.mode, "error", parseErr, "elapsed", time.Since(started).String())
+			continue
+		}
+
+		log.Info("LLM entity cluster finished",
+			"mode", att.mode, "before_groups", len(groups), "after_groups", len(merged),
+			"same_as_votes", len(votes), "elapsed", time.Since(started).String())
+		return merged, preferred
 	}
 
-	merged, preferred, parseErr := applyLLMEntityCluster(raw, groups, cards)
-	if parseErr != nil {
-		log.Warn("LLM entity cluster JSON invalid; falling back to deterministic groups",
-			"error", parseErr)
-		return groupsToNormKeys(groups), defaultPreferredCanonicals(groups)
-	}
-
-	log.Info("LLM entity cluster finished",
-		"before_groups", len(groups), "after_groups", len(merged),
-		"same_as_votes", len(votes), "elapsed", time.Since(started).String())
-	return merged, preferred
+	log.Warn("all LLM entity cluster attempts failed; falling back to deterministic groups",
+		"groups", len(groups))
+	return groupsToNormKeys(groups), defaultPreferredCanonicals(groups)
 }
 
 func defaultPreferredCanonicals(groups []normalize.Group) map[string]string {

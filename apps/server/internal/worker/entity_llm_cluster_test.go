@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 
@@ -83,5 +84,22 @@ func TestBuildCandidateEvidenceCardsAndGroupIDAlignment(t *testing.T) {
 	}
 	if out[2][0] != "泰勒" || len(out[2]) != 1 {
 		t.Errorf("third group = %+v, want fallback 泰勒", out[2])
+	}
+}
+
+func TestTolerantStringMatrix(t *testing.T) {
+	raw := `{"names":["安娜","史迪尔小姐"],"same_as":[[["安娜","史迪尔小姐"]],["克里斯钦",null,123,"格雷先生"],["单人"]]}`
+	var ext mentionExtraction
+	if err := json.Unmarshal([]byte(raw), &ext); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(ext.SameAs) != 2 {
+		t.Fatalf("len(SameAs) = %d, want 2: %+v", len(ext.SameAs), ext.SameAs)
+	}
+	if len(ext.SameAs[0]) != 2 || ext.SameAs[0][0] != "安娜" || ext.SameAs[0][1] != "史迪尔小姐" {
+		t.Errorf("SameAs[0] = %+v", ext.SameAs[0])
+	}
+	if len(ext.SameAs[1]) != 2 || ext.SameAs[1][0] != "克里斯钦" || ext.SameAs[1][1] != "格雷先生" {
+		t.Errorf("SameAs[1] = %+v", ext.SameAs[1])
 	}
 }

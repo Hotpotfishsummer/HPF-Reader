@@ -42,6 +42,10 @@ type TranslateRequest struct {
 	// DisableThinking 为 true 时向支持思考开关的上游（如智谱 GLM）发送 thinking: {type: "disabled"}，
 	// 避免结构化抽取任务浪费大量思考 token 并触发超时。
 	DisableThinking bool
+	// ReasoningEffort 可选覆盖思考强度（如 "low" / "medium" / "high"）。
+	// 当 DisableThinking 为 false 且 ReasoningEffort 非空时，向支持 reasoning 参数的网关
+	// 发送 reasoning: {effort: ...}，既开启思考又避免无上限思维链拖到超时。
+	ReasoningEffort string
 	// JSONMode 为 true 时发送 response_format: {type: "json_object"}，减少格式错误重试。
 	JSONMode bool
 }
@@ -320,6 +324,8 @@ func (o *OpenAITranslator) TranslateStreamWithUsage(ctx context.Context, req Tra
 	if req.DisableThinking {
 		chatReq.Thinking = &thinkingConfig{Type: "disabled"}
 		chatReq.Reasoning = &reasoningConfig{Effort: "low"}
+	} else if effort := strings.TrimSpace(req.ReasoningEffort); effort != "" {
+		chatReq.Reasoning = &reasoningConfig{Effort: effort}
 	}
 	if req.JSONMode {
 		chatReq.ResponseFormat = &responseFormat{Type: "json_object"}
