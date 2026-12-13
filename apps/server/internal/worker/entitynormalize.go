@@ -431,9 +431,9 @@ func (w *Worker) buildEntityChunks(ctx context.Context, job store.AIJob,
 	if book.StorageKey == nil || *book.StorageKey == "" {
 		return nil, nil, fmt.Errorf("book has no uploaded file yet")
 	}
-	if book.Format != "epub" {
-		return nil, nil, fmt.Errorf("%w: format %q (only epub is supported for now)",
-			booktext.ErrUnsupportedFormat, book.Format)
+	if !booktext.SupportsFormat(book.Format) {
+		return nil, nil, fmt.Errorf("%w: %s",
+			booktext.ErrUnsupportedFormat, booktext.UnsupportedReason(book.Format))
 	}
 
 	f, _, err := w.deps.Storage.Open(ctx, *book.StorageKey)
@@ -449,9 +449,9 @@ func (w *Worker) buildEntityChunks(ctx context.Context, job store.AIJob,
 	if err != nil {
 		return nil, nil, fmt.Errorf("stat book file: %w", err)
 	}
-	chapters, err := booktext.ExtractEPUB(f, size)
+	chapters, err := booktext.Extract(book.Format, f, size)
 	if err != nil {
-		return nil, nil, fmt.Errorf("extract epub: %w", err)
+		return nil, nil, fmt.Errorf("extract %s: %w", book.Format, err)
 	}
 	if len(chapters) == 0 {
 		return nil, nil, fmt.Errorf("book yielded no chapters")

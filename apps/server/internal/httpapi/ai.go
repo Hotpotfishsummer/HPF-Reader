@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/hpf-reader/hpf-reader/apps/server/internal/ai"
+	"github.com/hpf-reader/hpf-reader/apps/server/internal/booktext"
 	"github.com/hpf-reader/hpf-reader/apps/server/internal/idgen"
 	"github.com/hpf-reader/hpf-reader/apps/server/internal/store"
 )
@@ -268,8 +269,15 @@ func (s *Server) handleCreateAIJob(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, codeInvalidRequest, "bookId must be a UUID", nil)
 		return
 	}
-	if _, err := s.store.GetBook(r.Context(), claims.UserID, req.BookID); err != nil {
+	book, err := s.store.GetBook(r.Context(), claims.UserID, req.BookID)
+	if err != nil {
 		writeStoreError(w, err)
+		return
+	}
+	if !booktext.SupportsFormat(book.Format) {
+		writeError(w, http.StatusBadRequest, codeInvalidRequest, booktext.UnsupportedReason(book.Format), map[string]any{
+			"format": book.Format,
+		})
 		return
 	}
 
