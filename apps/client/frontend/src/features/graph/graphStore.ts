@@ -66,6 +66,8 @@ export interface GraphStoreState {
   error: Ref<string>
   /** 404 状态标记（书未同步到云端或服务端尚未升级）。 */
   notFound: Ref<boolean>
+  /** 401 / 未登录状态标记（刷新凭据已失效或未登录，需重新登录）。 */
+  authError: Ref<boolean>
   /** 是否正在运行 entity_normalize 抽取任务。 */
   generating: Ref<boolean>
   /** 抽取进度 0..100。 */
@@ -99,6 +101,7 @@ export function useCharacterGraph(
   const loading = ref(false)
   const error = ref('')
   const notFound = ref(false)
+  const authError = ref(false)
   const generating = ref(false)
   const generateProgress = ref(0)
   const loaded = ref(false)
@@ -122,18 +125,38 @@ export function useCharacterGraph(
     })
   }
 
+  function handleRequestError(err: unknown): void {
+    if (err instanceof ApiError && err.status === 404) {
+      notFound.value = true
+      return
+    }
+    if (err instanceof ApiError && err.status === 401) {
+      authError.value = true
+      error.value = ''
+      return
+    }
+    error.value = err instanceof Error ? err.message : String(err)
+  }
+
+  function hasValidSession(): boolean {
+    const runtime = getSyncRuntime()
+    runtime.session.syncFromStorage()
+    return runtime.session.accessToken !== null
+  }
+
   async function pollJob(id: string, jobId: string): Promise<void> {
     if (activeJobId === jobId) return
     activeJobId = jobId
     generating.value = true
     error.value = ''
+    authError.value = false
     try {
-      const client = getSyncRuntime().client
       let consecutiveErrors = 0
       // 最多轮询 60 分钟（1800 × 2s），避免长书思考模型未跑完前端就提前中断。
       for (let i = 0; i < 1800; i++) {
         if (disposed || activeJobId !== jobId || bookId() !== id) return
         try {
+          const client = getSyncRuntime().client
           const cur = await client.request<AiJobDTO>('/v1/ai/jobs/' + encodeURIComponent(jobId))
           consecutiveErrors = 0
           generateProgress.value = Math.round((cur.progress ?? 0) * 100)
@@ -149,6 +172,11 @@ export function useCharacterGraph(
             notFound.value = true
             return
           }
+          if (err instanceof ApiError && err.status === 401) {
+            authError.value = true
+            error.value = ''
+            return
+          }
           // 若明确拿到任务失败/取消错误，立即抛出；瞬时网络抖动允许最多连续重试 5 次。
           if (err instanceof Error && err.message.startsWith('Job ')) throw err
           consecutiveErrors++
@@ -157,7 +185,7 @@ export function useCharacterGraph(
         await new Promise((r) => setTimeout(r, 2000))
       }
     } catch (err) {
-      error.value = err instanceof Error ? err.message : String(err)
+      handleRequestError(err)
     } finally {
       if (activeJobId === jobId) {
         activeJobId = null
@@ -189,6 +217,13 @@ export function useCharacterGraph(
     loading.value = true
     error.value = ''
     notFound.value = false
+    authError.value = false
+    if (!hasValidSession()) {
+      raw.value = null
+      authError.value = true
+      loading.value = false
+      return
+    }
     try {
       // maxChapter 同时发给后端（请求层过滤）与用于本地再过滤（双闸门）。
       const client = getSyncRuntime().client
@@ -227,11 +262,7 @@ export function useCharacterGraph(
       }
     } catch (err) {
       raw.value = null
-      if (err instanceof ApiError && err.status === 404) {
-        notFound.value = true
-      } else {
-        error.value = err instanceof Error ? err.message : String(err)
-      }
+      handleRequestError(err)
     } finally {
       loading.value = false
     }
@@ -244,6 +275,12 @@ export function useCharacterGraph(
     generateProgress.value = 0
     error.value = ''
     notFound.value = false
+    authError.value = false
+    if (!hasValidSession()) {
+      authError.value = true
+      generating.value = false
+      return
+    }
     try {
       const existing = await findActiveJob(id)
       if (existing) {
@@ -261,11 +298,7 @@ export function useCharacterGraph(
       await pollJob(id, job.id)
     } catch (err) {
       generating.value = false
-      if (err instanceof ApiError && err.status === 404) {
-        notFound.value = true
-      } else {
-        error.value = err instanceof Error ? err.message : String(err)
-      }
+      handleRequestError(err)
     }
   }
 
@@ -275,6 +308,7 @@ export function useCharacterGraph(
     loading,
     error,
     notFound,
+    authError,
     generating,
     generateProgress,
     loaded,

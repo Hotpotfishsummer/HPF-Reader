@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bookMime, detectBookFormat, prepareBookFile } from '../format'
+import { bookMime, detectBookFormat, prepareBookFile, supportsBackgroundAI } from '../format'
 
 function bytesOf(...values: number[]): Uint8Array {
   return new Uint8Array(values)
@@ -85,5 +85,19 @@ describe('prepareBookFile（统一开书前的文件整理）', () => {
     })
     expect(file.name).toBe('book.docx')
     expect(file.type).toBe('application/octet-stream')
+  })
+})
+
+describe('supportsBackgroundAI（后台 AI 文本抽取格式边界）', () => {
+  it('放行所有可直接抽取文本的格式', () => {
+    for (const f of ['epub', 'EPUB', 'txt', '.txt', 'mobi', 'azw3', 'fb2', 'html', 'md', '']) {
+      expect(supportsBackgroundAI(f)).toBe(true)
+    }
+  })
+
+  it('拦截可能为图片型的 PDF 与纯图片 CBZ', () => {
+    expect(supportsBackgroundAI('pdf')).toBe(false)
+    expect(supportsBackgroundAI('PDF')).toBe(false)
+    expect(supportsBackgroundAI('cbz')).toBe(false)
   })
 })

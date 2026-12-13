@@ -3,12 +3,13 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useApi } from '@/api'
 import type { TranslationChunk } from '@/api/contract'
+import { supportsBackgroundAI } from '@/reader/format'
 import { X } from 'lucide-vue-next'
 
 const props = defineProps<{
   bookId: string
   currentChapterIndex: number
-  /** 当前书籍格式（整书翻译/双语对照只在 EPUB 上可用，非 EPUB 显示降级提示）。 */
+  /** 当前书籍格式（仅支持可直接抽取文本的格式，PDF/CBZ 等显示降级提示）。 */
   format?: string
   jobId?: string | null
 }>()
@@ -28,10 +29,13 @@ const activeJobId = ref<string | null>(props.jobId ?? null)
 const viewMode = ref<'bilingual' | 'targetOnly'>('bilingual')
 const filterCurrentChapter = ref(false)
 
-/** 双语对照依赖服务端按 EPUB 正文分块翻译，非 EPUB 明确降级提示。 */
-const isEpubOnly = computed(() => {
-  const f = (props.format ?? '').toLowerCase()
-  return f !== '' && f !== 'epub'
+/** 双语对照依赖服务端按正文分块翻译，PDF（可能为图片型）与 CBZ 等明确降级提示。 */
+const isFormatUnsupported = computed(() => !supportsBackgroundAI(props.format))
+
+const formatUnsupportedText = computed(() => {
+  const f = (props.format ?? '').trim().toLowerCase()
+  if (f === 'pdf') return t('ai.pdfUnsupported')
+  return t('ai.epubOnly', { format: f.toUpperCase() })
 })
 
 async function loadChunks(): Promise<void> {
@@ -143,13 +147,13 @@ async function copyText(text: string): Promise<void> {
       </div>
     </div>
 
-    <!-- ★ 非 EPUB：双语对照需要服务端按 EPUB 正文分块翻译，明确降级提示。 -->
+    <!-- ★ 不支持文本抽取的格式（如 PDF / CBZ）：明确降级提示。 -->
     <p
-      v-if="isEpubOnly"
+      v-if="isFormatUnsupported"
       data-testid="bilingual-format-hint"
       class="border-b border-[var(--color-border-subtle)] bg-warning/15 px-4 py-2 text-[11px] leading-relaxed text-warning-fg"
     >
-      {{ t('ai.epubOnly', { format: (props.format || '').toUpperCase() }) }}
+      {{ formatUnsupportedText }}
     </p>
 
     <!-- 筛选与模式控制 -->

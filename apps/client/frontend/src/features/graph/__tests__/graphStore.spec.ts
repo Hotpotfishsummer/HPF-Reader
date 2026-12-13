@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { filterGraphByChapter } from '../graphStore'
+import { configureSyncEngine } from '../../sync/runtime'
+import { SESSION_STORAGE_KEY } from '../../sync/session'
+import { createMemoryStorage } from '../../sync/storage'
+import { filterGraphByChapter, useCharacterGraph } from '../graphStore'
 import type { CharacterGraphEdge, CharacterGraphNode, CharacterGraphView } from '../types'
 
 /**
@@ -88,5 +91,136 @@ describe('filterGraphByChapter（maxChapter 防剧透过滤）', () => {
     filterGraphByChapter(g, 1)
     expect(g.nodes).toHaveLength(2)
     expect(g.edges).toHaveLength(1)
+  })
+})
+
+describe('useCharacterGraph（鉴权刷新与失效处理）', () => {
+  it('★ access token 过期时自动刷新并成功加载图谱，不显示 invalid or expired token', async () => {
+    let validAccess = 'fresh-access'
+    let validRefresh = 'refresh-1'
+    let refreshCalls = 0
+    const json = (status: number, body: unknown) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'Content-Type': 'application/json' },
+      })
+
+    const fetchImpl = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      const auth = new Headers(init?.headers ?? {}).get('Authorization') ?? ''
+      if (url.includes('/v1/auth/refresh')) {
+        refreshCalls += 1
+        const body = JSON.parse(String(init?.body ?? '{}')) as { refreshToken?: string }
+        if (body.refreshToken !== validRefresh) {
+          return Promise.resolve(json(401, { code: 'unauthorized', message: 'invalid or expired token' }))
+        }
+        validRefresh = 'refresh-2'
+        validAccess = 'fresh-access-2'
+        return Promise.resolve(
+          json(200, {
+            accessToken: validAccess,
+            refreshToken: validRefresh,
+            expiresIn: 3600,
+            user: { id: 'u1', email: 'a@b.c' },
+          }),
+        )
+      }
+      if (url.includes('/character-graph')) {
+        if (auth !== `Bearer ${validAccess}`) {
+          return Promise.resolve(json(401, { code: 'unauthorized', message: 'invalid or expired token' }))
+        }
+        return Promise.resolve(
+          json(200, {
+            bookId: 'book-1',
+            maxChapter: 5,
+            nodes: [node({ id: 'n1', canonical: '林黛玉' })],
+            edges: [],
+          }),
+        )
+      }
+      if (url.includes('/v1/ai/jobs')) {
+        return Promise.resolve(json(200, []))
+      }
+      return Promise.resolve(json(404, { code: 'not_found', message: 'not found' }))
+    }) as typeof fetch
+
+    const storage = createMemoryStorage({
+      [SESSION_STORAGE_KEY]: JSON.stringify({
+        accessToken: 'expired-access',
+        refreshToken: 'refresh-1',
+        expiresIn: 3600,
+        userId: 'u1',
+        email: 'a@b.c',
+        expiresAt: Date.now() - 60_000,
+      }),
+    })
+    configureSyncEngine({ baseUrl: 'http://fake.test', storage, fetchImpl })
+
+    const store = useCharacterGraph(
+      () => 'book-1',
+      () => 5,
+    )
+    await store.reload()
+
+    expect(refreshCalls).toBe(1)
+    expect(store.authError.value).toBe(false)
+    expect(store.error.value).toBe('')
+    expect(store.nodes.value.map((n) => n.canonical)).toEqual(['林黛玉'])
+  })
+
+  it('刷新凭据已失效（401）时设置 authError=true，不把原始 invalid or expired token 暴露到 error', async () => {
+    const json = (status: number, body: unknown) =>
+      new Response(JSON.stringify(body), {
+        status,
+        headers: { 'Content-Type': 'application/json' },
+      })
+
+    const fetchImpl = ((input: RequestInfo | URL) => {
+      const url = String(input)
+      if (url.includes('/v1/auth/refresh') || url.includes('/character-graph')) {
+        return Promise.resolve(json(401, { code: 'unauthorized', message: 'invalid or expired token' }))
+      }
+      return Promise.resolve(json(404, {}))
+    }) as typeof fetch
+
+    const storage = createMemoryStorage({
+      [SESSION_STORAGE_KEY]: JSON.stringify({
+        accessToken: 'expired-access',
+        refreshToken: 'revoked-refresh',
+        expiresIn: 3600,
+        userId: 'u1',
+        email: 'a@b.c',
+        expiresAt: Date.now() - 60_000,
+      }),
+    })
+    configureSyncEngine({ baseUrl: 'http://fake.test', storage, fetchImpl })
+
+    const store = useCharacterGraph(
+      () => 'book-1',
+      () => 5,
+    )
+    await store.reload()
+
+    expect(store.authError.value).toBe(true)
+    expect(store.error.value).toBe('')
+  })
+
+  it('未登录时直接置 authError=true，不发无谓请求', async () => {
+    let calls = 0
+    const fetchImpl = (() => {
+      calls += 1
+      return Promise.resolve(new Response('{}', { status: 401 }))
+    }) as typeof fetch
+    configureSyncEngine({ baseUrl: 'http://fake.test', storage: createMemoryStorage(), fetchImpl })
+
+    const store = useCharacterGraph(
+      () => 'book-1',
+      () => 5,
+    )
+    await store.reload()
+
+    expect(calls).toBe(0)
+    expect(store.authError.value).toBe(true)
+    expect(store.error.value).toBe('')
   })
 })

@@ -62,6 +62,26 @@ function formatSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`
 }
+
+/** 根据书名生成稳定的书卷封面色调（低饱和温润纸感，明暗主题均清晰）。 */
+const COVER_PALETTES = [
+  { bg: 'linear-gradient(145deg, #e8eef5 0%, #d4e0ee 100%)', spine: 'rgba(59, 100, 150, 0.22)', ink: '#243b55' },
+  { bg: 'linear-gradient(145deg, #f3ece2 0%, #e6d7c3 100%)', spine: 'rgba(145, 98, 52, 0.22)', ink: '#4a3520' },
+  { bg: 'linear-gradient(145deg, #e6f0eb 0%, #cfe2d8 100%)', spine: 'rgba(46, 112, 82, 0.22)', ink: '#1f4233' },
+  { bg: 'linear-gradient(145deg, #efe8f4 0%, #dfd1ea 100%)', spine: 'rgba(104, 70, 140, 0.22)', ink: '#3b2652' },
+  { bg: 'linear-gradient(145deg, #f4eae8 0%, #e7d3cf 100%)', spine: 'rgba(150, 74, 62, 0.22)', ink: '#522923' },
+  { bg: 'linear-gradient(145deg, #eaeef0 0%, #d5dee3 100%)', spine: 'rgba(72, 92, 106, 0.22)', ink: '#2a3740' },
+]
+
+const coverPalette = computed(() => {
+  let hash = 0
+  const title = props.book.title || ''
+  for (let i = 0; i < title.length; i++) {
+    hash = (hash * 31 + title.charCodeAt(i)) | 0
+  }
+  const idx = Math.abs(hash) % COVER_PALETTES.length
+  return COVER_PALETTES[idx] ?? COVER_PALETTES[0]!
+})
 </script>
 
 <template>
@@ -80,11 +100,45 @@ function formatSize(bytes: number): string {
       aria-hidden="true"
       class="pointer-events-none absolute inset-0 rounded-xl opacity-0 shadow-lg transition-opacity duration-200 ease-out group-hover:opacity-100"
     />
-    <div class="mb-3 flex aspect-[3/4] items-center justify-center rounded-lg bg-[var(--color-surface-sunken)]">
-      <span class="text-2xl font-semibold opacity-40">{{ props.book.title.slice(0, 1) }}</span>
-    </div>
-    <h2 class="line-clamp-2 text-sm font-medium" :title="props.book.title">{{ props.book.title }}</h2>
-    <p class="mt-1 text-xs text-[var(--color-text-secondary)]">
+    <!-- 书卷质感封面：点击封面直接进入阅读 -->
+    <RouterLink
+      :to="`/reader/${props.book.id}`"
+      class="relative mb-3 flex aspect-[3/4] flex-col justify-between overflow-hidden rounded-lg p-3.5 shadow-inner transition-transform duration-200 group-hover:scale-[1.01]"
+      :style="{ background: coverPalette.bg, color: coverPalette.ink }"
+    >
+      <!-- 左侧书脊微光 -->
+      <span
+        aria-hidden="true"
+        class="pointer-events-none absolute inset-y-0 left-0 w-2.5"
+        :style="{ background: coverPalette.spine }"
+      />
+      <div class="relative flex items-center justify-end">
+        <span class="rounded bg-white/65 px-1.5 py-0.5 text-[10px] font-semibold tracking-wider uppercase backdrop-blur-[1px]">
+          {{ props.book.format }}
+        </span>
+      </div>
+      <div class="relative my-auto pl-2 pr-1">
+        <p class="line-clamp-4 font-serif text-sm font-semibold leading-snug tracking-tight">
+          {{ props.book.title }}
+        </p>
+        <p v-if="props.book.author" class="mt-1.5 truncate text-[11px] opacity-75">
+          {{ props.book.author }}
+        </p>
+      </div>
+      <div class="relative flex items-center justify-between pl-2 text-[10px] opacity-65">
+        <span>{{ formatSize(props.book.sizeBytes) }}</span>
+        <span v-if="props.progress > 0" class="font-semibold tabular-nums">{{ props.progress }}%</span>
+      </div>
+    </RouterLink>
+
+    <RouterLink
+      :to="`/reader/${props.book.id}`"
+      class="line-clamp-2 text-sm font-medium text-[var(--color-text-primary)] transition-colors hover:text-[var(--color-accent)]"
+      :title="props.book.title"
+    >
+      {{ props.book.title }}
+    </RouterLink>
+    <p class="mt-1 truncate text-xs text-[var(--color-text-secondary)]">
       {{ props.book.author || '—' }} · {{ props.book.format.toUpperCase() }} · {{ formatSize(props.book.sizeBytes) }}
     </p>
 

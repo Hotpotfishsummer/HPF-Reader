@@ -42,6 +42,7 @@ import {
 import { createProgressSync, lookupServerBookId } from './progressSync'
 import { getSyncEngine, getSyncRuntime } from '@/features/sync/runtime'
 import ReaderToolbar from './components/ReaderToolbar.vue'
+import ReaderBottomBar from './components/ReaderBottomBar.vue'
 import { Cloud } from 'lucide-vue-next'
 
 const route = useRoute()
@@ -1291,8 +1292,20 @@ function toggleSearch(): void {
   ])
 }
 
-/** 顶部工具栏快捷入口：打开左侧抽屉并切换到「人物图谱」Tab；再次点击收起。 */
+const hasStandaloneGraphWindow = computed(
+  () => typeof platform.window.openGraphWindow === 'function',
+)
+
+/**
+ * 人物图谱入口：
+ * - 桌面端（具备 openGraphWindow 多窗口能力）默认直接开独立窗口，避免挤进左侧窄抽屉；
+ * - 移动端 / Web 端无独立窗口能力时，回退到抽屉内图谱视图。
+ */
 function toggleGraph(): void {
+  if (platform.window.openGraphWindow && graphBookId.value !== '') {
+    void platform.window.openGraphWindow(graphBookId.value, currentChapterIndex.value)
+    return
+  }
   if (tocOpen.value && drawerTab.value === 'graph') {
     tocOpen.value = false
     return
@@ -1593,7 +1606,7 @@ const selectionBarStyle = computed<Record<string, string>>(() => {
       <aside
         v-if="layout.tocMode === 'sidebar' && tocOpen"
         data-testid="toc-sidebar"
-        class="hpf-rise-in w-64 shrink-0 overflow-auto border-r border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-3 flex flex-col"
+        class="hpf-rise-in w-72 shrink-0 overflow-auto border-r border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-3 flex flex-col"
         :class="!barPinned && barShown ? 'mt-12' : 'mt-0'"
       >
         <ReaderDrawer
@@ -1605,7 +1618,9 @@ const selectionBarStyle = computed<Record<string, string>>(() => {
           :compact="layout.compact"
           :show-close="false"
           :book-id="graphBookId"
+          :book-format="bookFormat"
           :current-chapter-index="currentChapterIndex"
+          :hide-graph-tab="hasStandaloneGraphWindow"
           @jump-toc="openTocItem"
           @jump-annotation="(ann) => { void jumpTo(ann.cfi) }"
           @jump-cfi="(cfi) => { void jumpTo(cfi) }"
@@ -1661,7 +1676,9 @@ const selectionBarStyle = computed<Record<string, string>>(() => {
           :compact="layout.compact"
           :show-close="true"
           :book-id="graphBookId"
+          :book-format="bookFormat"
           :current-chapter-index="currentChapterIndex"
+          :hide-graph-tab="hasStandaloneGraphWindow"
           @close="tocOpen = false"
           @jump-toc="(target) => { openTocItem(target); tocOpen = false }"
           @jump-annotation="(ann) => { void jumpTo(ann.cfi); tocOpen = false }"
@@ -1670,6 +1687,29 @@ const selectionBarStyle = computed<Record<string, string>>(() => {
           @edit-note="handleEditNote"
         />
       </aside>
+    </Transition>
+
+    <!-- 窄屏 / 触屏底部操作栏（Bottom Dock）：单手拇指热区直达高频功能 -->
+    <Transition name="t-bar">
+      <ReaderBottomBar
+        v-if="layout.compact && barShown && !tocOpen"
+        :progress="progress"
+        :chapter="chapterLabel || t('reader.title')"
+        :toc-open="tocOpen"
+        :graph-open="tocOpen && drawerTab === 'graph'"
+        :ai-open="aiPanelOpen"
+        :tts-open="ttsOpen"
+        :typography-open="typographyOpen"
+        :theme-label="themeLabel"
+        @prev="turnPage('prev')"
+        @next="turnPage('next')"
+        @toggle-toc="tocOpen = !tocOpen"
+        @toggle-graph="toggleGraph"
+        @toggle-ai="toggleAiPanel"
+        @toggle-tts="toggleTts"
+        @cycle-theme="cycleTheme"
+        @toggle-typography="toggleTypography"
+      />
     </Transition>
 
     <!-- 沉浸全屏阅读时的微型底角进度提示（极淡透明度，避免干扰阅读） -->

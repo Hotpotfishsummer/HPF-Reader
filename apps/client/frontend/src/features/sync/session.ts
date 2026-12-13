@@ -227,9 +227,9 @@ export class AuthSession {
   /**
    * 用持久化存储里的会话刷新内存副本。
    *
-   * 用途：另一个实例（例如 runtime 重建前后的两个 AuthSession）刚刚完成轮换，
-   * 本实例手里的 refresh token 已经作废 —— 必须先跟上最新值，否则一次「用旧 token 刷新」
-   * 就会触发服务端的重用检测。
+   * 用途：另一个实例（例如 runtime 重建前后的两个 AuthSession，或另一个窗口）
+   * 刚刚完成轮换，本实例手里的 refresh token 已经作废 —— 必须先跟上最新值，
+   * 否则一次「用旧 token 刷新」就会触发服务端的重用检测。
    */
   #followStorage(): void {
     const stored = readJson<StoredSession | null>(this.#storage, SESSION_STORAGE_KEY, null)
@@ -241,69 +241,115 @@ export class AuthSession {
     this.#current = { ...stored }
   }
 
+  /**
+   * 从持久化存储同步最新会话（供跨窗口实时感知轮换/登出）。
+   * 返回本地内存中的令牌是否发生了变化。
+   */
+  syncFromStorage(): boolean {
+    const prevAccess = this.#current?.accessToken ?? null
+    const prevRefresh = this.#current?.refreshToken ?? null
+    this.#followStorage()
+    return (
+      (this.#current?.accessToken ?? null) !== prevAccess ||
+      (this.#current?.refreshToken ?? null) !== prevRefresh
+    )
+  }
+
   async login(input: { email: string; password: string; deviceName?: string; platform?: string }): Promise<AuthTokens> {
     const tokens = await this.#auth.login({ ...input, ...(this.#deviceId ? { deviceId: this.#deviceId } : {}) })
     this.adopt(tokens)
     return tokens
   }
 
-  /** 单飞刷新：并发调用（含跨实例）共享同一个 in-flight 请求。 */
+  /**
+   * 单飞刷新：并发调用（含同进程跨实例 & 跨窗口）共享同一个刷新结果。
+   *
+   * ★ 必须同时具备「跨窗口 Web Lock」与「模块级 inflightRefreshes」：
+   *   SyncEngine（#refreshIfExpired / #withAuthRetry）与 ApiClient（refreshAccessToken）
+   *   都会直接调用本方法。若只在 ApiClient 外层加锁，SyncEngine 的后台自动同步依然会
+   *   和另一窗口的图谱/阅读器请求并发使用同一个 refreshToken，触发服务端重用检测吊销整个会话。
+   */
   async refresh(): Promise<AuthTokens> {
     if (this.#pendingRefresh !== null) return this.#pendingRefresh
-    // 先跟上别的实例可能已经写入的轮换结果。
-    this.#followStorage()
+    const prevAccess = this.#current?.accessToken ?? null
 
-    const refreshToken = this.refreshToken
-    if (refreshToken === null) {
-      const failure: AuthInvalidation = {
-        reason: 'no_refresh_token',
-        message: '本地没有可用的刷新令牌',
-        status: null,
-        code: null,
-      }
-      this.clear()
-      publishInvalidation(failure)
-      throw new SessionInvalidatedError(failure)
-    }
+    const execute = async (): Promise<AuthTokens> => {
+      // 进锁后先跟上别的窗口/实例可能已经写入的轮换结果。
+      this.#followStorage()
 
-    const existing = inflightRefreshes.get(refreshToken)
-    if (existing !== undefined) {
-      // 有别的实例正在刷同一个 token：复用它的结果，并把结果落到本实例。
-      const task = existing.then((tokens) => {
-        this.adopt(tokens)
-        return tokens
-      })
-      this.#pendingRefresh = task
-      try {
-        return await task
-      } finally {
-        this.#pendingRefresh = null
-      }
-    }
-
-    const task = this.#auth
-      .refresh(refreshToken, this.#deviceId ?? undefined)
-      .then((tokens) => {
-        this.adopt(tokens)
-        return tokens
-      })
-      .catch((err: unknown) => {
-        const invalidation = classifyRefreshFailure(err)
-        if (invalidation !== null) {
-          this.clear()
-          publishInvalidation(invalidation)
-          throw new SessionInvalidatedError(invalidation)
+      if (
+        this.#current !== null &&
+        this.#current.accessToken !== prevAccess &&
+        !this.isAccessTokenExpired()
+      ) {
+        return {
+          accessToken: this.#current.accessToken,
+          refreshToken: this.#current.refreshToken,
+          expiresIn: this.#current.expiresIn,
+          user: {
+            id: this.#current.userId ?? '',
+            email: this.#current.email ?? '',
+          },
         }
-        // 网络 / 5xx / 超时：会话本身可能仍然有效，**绝不能**清掉。
-        throw err
-      })
-      .finally(() => {
-        inflightRefreshes.delete(refreshToken)
-        this.#pendingRefresh = null
-      })
-    inflightRefreshes.set(refreshToken, task)
-    this.#pendingRefresh = task
-    return task
+      }
+
+      const refreshToken = this.refreshToken
+      if (refreshToken === null) {
+        const failure: AuthInvalidation = {
+          reason: 'no_refresh_token',
+          message: '本地没有可用的刷新令牌',
+          status: null,
+          code: null,
+        }
+        this.clear()
+        publishInvalidation(failure)
+        throw new SessionInvalidatedError(failure)
+      }
+
+      const existing = inflightRefreshes.get(refreshToken)
+      if (existing !== undefined) {
+        // 有别的实例正在刷同一个 token：复用它的结果，并把结果落到本实例。
+        const tokens = await existing
+        this.adopt(tokens)
+        return tokens
+      }
+
+      const task = this.#auth
+        .refresh(refreshToken, this.#deviceId ?? undefined)
+        .then((tokens) => {
+          this.adopt(tokens)
+          return tokens
+        })
+        .catch((err: unknown) => {
+          const invalidation = classifyRefreshFailure(err)
+          if (invalidation !== null) {
+            this.clear()
+            publishInvalidation(invalidation)
+            throw new SessionInvalidatedError(invalidation)
+          }
+          // 网络 / 5xx / 超时：会话本身可能仍然有效，**绝不能**清掉。
+          throw err
+        })
+        .finally(() => {
+          inflightRefreshes.delete(refreshToken)
+        })
+      inflightRefreshes.set(refreshToken, task)
+      return await task
+    }
+
+    const run = (async () => {
+      if (typeof navigator !== 'undefined' && navigator.locks?.request) {
+        return await navigator.locks.request('hpf-auth-refresh', execute)
+      }
+      return await execute()
+    })()
+
+    this.#pendingRefresh = run
+    try {
+      return await run
+    } finally {
+      this.#pendingRefresh = null
+    }
   }
 
   async logout(allDevices = false): Promise<void> {

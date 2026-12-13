@@ -16,6 +16,7 @@ import { useProxyStore } from '@/stores/proxy'
 import {
   ArrowLeft,
   BookOpen,
+  CheckCircle2,
   Download,
   ExternalLink,
   FolderOpen,
@@ -23,6 +24,7 @@ import {
   Link,
   Lock,
   RefreshCw,
+  SlidersHorizontal,
   Trash2,
   X,
   ArrowUpRight,
@@ -49,11 +51,13 @@ const directDownloadFilename = ref('')
 const isDownloading = ref(false)
 const directDownloadError = ref<string | null>(null)
 
-// 临时编辑状态
+// 临时编辑状态（默认折叠，点击卡片右上角配置按钮按需展开）
 const editingZLib = ref(sources.zlibUrl)
 const editingAnnas = ref(sources.annasUrl)
 const zlibSavedTip = ref(false)
 const annasSavedTip = ref(false)
+const showZLibConfig = ref(false)
+const showAnnasConfig = ref(false)
 
 // 下载项列表
 const downloads = ref<DownloadItem[]>([])
@@ -604,21 +608,27 @@ onBeforeUnmount(() => {
                 </p>
               </div>
             </div>
-            <span class="rounded bg-success/10 px-2 py-0.5 text-[10px] font-semibold text-success-fg">
-              推荐书源
-            </span>
+            <button
+              type="button"
+              class="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]"
+              @click="showZLibConfig = !showZLibConfig"
+            >
+              <SlidersHorizontal aria-hidden="true" class="h-3 w-3" />
+              <span>{{ t('discover.configureUrl') }}</span>
+            </button>
           </div>
 
-          <!-- 网址输入与修改 -->
-          <div class="space-y-1.5 pt-1">
-            <label class="text-xs font-medium text-[var(--color-text-secondary)]">
-              当前配置网址：
-            </label>
-            <div class="flex items-center gap-2">
+          <p class="truncate font-mono text-xs text-[var(--color-text-tertiary)]">
+            {{ sources.zlibUrl }}
+          </p>
+
+          <!-- 网址输入与修改（按需展开） -->
+          <div v-if="showZLibConfig" class="space-y-2 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface)] p-3">
+            <div class="flex flex-wrap items-center gap-2">
               <input
                 v-model="editingZLib"
                 type="text"
-                class="flex-1 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-2.5 py-1.5 text-xs text-[var(--color-text-primary)] focus:border-[var(--color-accent)] focus:outline-none"
+                class="min-w-[160px] flex-1 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] px-2.5 py-1.5 text-xs text-[var(--color-text-primary)] focus:border-[var(--color-accent)] focus:outline-none"
               />
               <button
                 type="button"
@@ -636,27 +646,21 @@ onBeforeUnmount(() => {
                 {{ t('discover.resetUrl') }}
               </button>
             </div>
-            <div v-if="zlibSavedTip" class="text-[11px] text-success-fg font-medium">
+            <div v-if="zlibSavedTip" class="text-[11px] font-medium text-success-fg">
               <CheckCircle2 aria-hidden="true" class="mr-1 inline h-3 w-3" />网址已保存
             </div>
-          </div>
-
-          <!-- 维基百科信息框提示（用户指示要求） -->
-          <div class="rounded-lg bg-warning/10 border border-warning/20 p-3 text-xs text-[var(--color-text-primary)] space-y-1.5 leading-relaxed">
-            <div class="flex items-start gap-1.5">
+            <div class="flex items-start gap-1.5 pt-1 text-[11px] leading-relaxed text-[var(--color-text-secondary)]">
               <Info aria-hidden="true" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning-fg" />
-              <div>
-                <span>{{ ZLIB_INFO_TIP }}</span>
-              </div>
+              <span>{{ ZLIB_INFO_TIP }}</span>
             </div>
           </div>
         </div>
 
         <!-- 操作按钮组 -->
-        <div class="flex flex-wrap items-center gap-2.5 pt-2 border-t border-[var(--color-border-subtle)]">
+        <div class="flex flex-wrap items-center gap-2.5 border-t border-[var(--color-border-subtle)] pt-3">
           <button
             type="button"
-            class="flex-1 rounded-lg bg-[var(--color-accent)] px-3.5 py-2 text-xs font-semibold text-white shadow-sm hover:opacity-90 transition active:scale-[0.98] flex items-center justify-center gap-1.5"
+            class="flex min-h-[38px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-[var(--color-accent)] px-3.5 py-2 text-xs font-semibold text-white shadow-sm transition hover:opacity-90 active:scale-[0.98]"
             @click="handleOpenInExternalBrowser(sources.zlibUrl)"
           >
             <ExternalLink aria-hidden="true" class="h-3.5 w-3.5" />
@@ -664,7 +668,7 @@ onBeforeUnmount(() => {
           </button>
           <button
             type="button"
-            class="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-sunken)] px-3 py-2 text-xs font-medium text-[var(--color-text-primary)] hover:border-[var(--color-accent)] hover:text-[var(--color-accent)] transition flex items-center gap-1.5"
+            class="flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-sunken)] px-3 py-2 text-xs font-medium text-[var(--color-text-primary)] transition hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]"
             @click="enterBrowser(WIKI_ZLIB_URL)"
           >
             <BookOpen aria-hidden="true" class="h-3.5 w-3.5" />
@@ -690,21 +694,27 @@ onBeforeUnmount(() => {
                 </p>
               </div>
             </div>
-            <span class="rounded bg-info/10 px-2 py-0.5 text-[10px] font-semibold text-info-fg">
-              元搜索引擎
-            </span>
+            <button
+              type="button"
+              class="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-2.5 py-1 text-[11px] font-medium text-[var(--color-text-secondary)] transition hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]"
+              @click="showAnnasConfig = !showAnnasConfig"
+            >
+              <SlidersHorizontal aria-hidden="true" class="h-3 w-3" />
+              <span>{{ t('discover.configureUrl') }}</span>
+            </button>
           </div>
 
-          <!-- 网址输入与修改 -->
-          <div class="space-y-1.5 pt-1">
-            <label class="text-xs font-medium text-[var(--color-text-secondary)]">
-              当前配置网址：
-            </label>
-            <div class="flex items-center gap-2">
+          <p class="truncate font-mono text-xs text-[var(--color-text-tertiary)]">
+            {{ sources.annasUrl }}
+          </p>
+
+          <!-- 网址输入与修改（按需展开） -->
+          <div v-if="showAnnasConfig" class="space-y-2 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface)] p-3">
+            <div class="flex flex-wrap items-center gap-2">
               <input
                 v-model="editingAnnas"
                 type="text"
-                class="flex-1 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface)] px-2.5 py-1.5 text-xs text-[var(--color-text-primary)] focus:border-[var(--color-accent)] focus:outline-none"
+                class="min-w-[160px] flex-1 rounded-md border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] px-2.5 py-1.5 text-xs text-[var(--color-text-primary)] focus:border-[var(--color-accent)] focus:outline-none"
               />
               <button
                 type="button"
@@ -722,18 +732,12 @@ onBeforeUnmount(() => {
                 {{ t('discover.resetUrl') }}
               </button>
             </div>
-            <div v-if="annasSavedTip" class="text-[11px] text-info-fg font-medium">
+            <div v-if="annasSavedTip" class="text-[11px] font-medium text-info-fg">
               <CheckCircle2 aria-hidden="true" class="mr-1 inline h-3 w-3" />网址已保存
             </div>
-          </div>
-
-          <!-- 维基百科信息框提示（用户指示要求） -->
-          <div class="rounded-lg bg-info/10 border border-info/20 p-3 text-xs text-[var(--color-text-primary)] space-y-1.5 leading-relaxed">
-            <div class="flex items-start gap-1.5">
+            <div class="flex items-start gap-1.5 pt-1 text-[11px] leading-relaxed text-[var(--color-text-secondary)]">
               <Info aria-hidden="true" class="mt-0.5 h-3.5 w-3.5 shrink-0 text-info-fg" />
-              <div>
-                <span>{{ ANNAS_INFO_TIP }}</span>
-              </div>
+              <span>{{ ANNAS_INFO_TIP }}</span>
             </div>
           </div>
         </div>

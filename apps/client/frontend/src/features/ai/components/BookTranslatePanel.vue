@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useBookTranslateJob } from '../composables/useBookTranslateJob'
+import { supportsBackgroundAI } from '@/reader/format'
 import QuotaBadge from './QuotaBadge.vue'
 import { X } from 'lucide-vue-next'
 
@@ -22,7 +23,7 @@ const props = defineProps<{
   bookId: string
   /** 当前书籍标题（面板标题用）。 */
   bookTitle: string
-  /** 当前书籍格式（服务端整书翻译只支持 EPUB，非 EPUB 在这里降级提示）。 */
+  /** 当前书籍格式（仅支持可直接抽取文本的格式，PDF/CBZ 等在这里降级提示）。 */
   format?: string
 }>()
 
@@ -42,15 +43,18 @@ const LANG_OPTIONS = computed(() => [
 ])
 
 const canStart = computed(() => {
-  if (isEpubOnly.value) return false
+  if (isFormatUnsupported.value) return false
   const s = job.phase.value
   return s === 'idle' || s === 'succeeded' || s === 'failed' || s === 'canceled'
 })
 
-/** 服务端整书翻译只解析 EPUB（booktext），其它格式（含 TXT/PDF/MOBI）直接降级提示。 */
-const isEpubOnly = computed(() => {
-  const f = (props.format ?? '').toLowerCase()
-  return f !== '' && f !== 'epub'
+/** 服务端后台 AI 支持所有可直接抽取文本的格式；PDF（可能为图片型）与 CBZ 等直接降级提示。 */
+const isFormatUnsupported = computed(() => !supportsBackgroundAI(props.format))
+
+const formatUnsupportedText = computed(() => {
+  const f = (props.format ?? '').trim().toLowerCase()
+  if (f === 'pdf') return t('ai.pdfUnsupported')
+  return t('ai.epubOnly', { format: f.toUpperCase() })
 })
 
 const statusLabel = computed(() => {
@@ -115,13 +119,13 @@ function start(): void {
       <!-- ★ 配额：让用户在开始整书翻译前就知道还剩多少（整书翻译很贵） -->
       <QuotaBadge :refresh-ms="120000" />
 
-      <!-- ★ 非 EPUB：服务端 booktext 只解析 EPUB，明确降级提示，不让用户白点提交。 -->
+      <!-- ★ 不支持文本抽取的格式（如 PDF / CBZ）：明确降级提示，不让用户白点提交。 -->
       <p
-        v-if="isEpubOnly"
+        v-if="isFormatUnsupported"
         data-testid="book-translate-format-hint"
         class="rounded-md bg-warning/15 px-2 py-1.5 text-[11px] leading-relaxed text-warning-fg"
       >
-        {{ t('ai.epubOnly', { format: (props.format || '').toUpperCase() }) }}
+        {{ formatUnsupportedText }}
       </p>
 
       <!-- 语言选择 -->

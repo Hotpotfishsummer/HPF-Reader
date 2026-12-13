@@ -10,7 +10,7 @@ import { useProxyStore } from '@/stores/proxy'
 import { useServerStore } from '@/stores/server'
 import { useAuthModal } from '@/features/auth/useAuthModal'
 import PageTurnSettings from './PageTurnSettings.vue'
-import { Check, Search } from 'lucide-vue-next'
+import { Check, Cloud, Globe, HardDrive, MousePointerClick, Palette, Search } from 'lucide-vue-next'
 
 const { t } = useI18n()
 const platform = usePlatform()
@@ -114,18 +114,28 @@ async function handleDetectProxy() {
   }
 }
 
-const uiThemes: { value: UiTheme; label: string }[] = [
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-  // ★ system：跟随操作系统深色偏好，切换时实时生效（见 stores/settings.ts）。
-  { value: 'system', label: 'System' },
-]
-const readerThemes: { value: ReaderTheme; label: string }[] = [
-  { value: 'light', label: 'Paper' },
-  { value: 'sepia', label: 'Sepia' },
-  { value: 'dark', label: 'Dark' },
-  { value: 'ink', label: 'E-ink' },
-]
+const uiThemes = computed<{ value: UiTheme; label: string }[]>(() => [
+  { value: 'light', label: t('settings.light') },
+  { value: 'dark', label: t('settings.dark') },
+  { value: 'system', label: t('settings.systemTheme') },
+])
+const readerThemes = computed<{ value: ReaderTheme; label: string }[]>(() => [
+  { value: 'light', label: t('settings.themeName.light') },
+  { value: 'sepia', label: t('settings.themeName.sepia') },
+  { value: 'dark', label: t('settings.themeName.dark') },
+  { value: 'ink', label: t('settings.themeName.ink') },
+])
+
+type SettingsCategory = 'reading' | 'interaction' | 'account' | 'network' | 'system'
+const activeCategory = ref<SettingsCategory>('reading')
+
+const settingCategories = computed<Array<{ id: SettingsCategory; label: string; icon: unknown }>>(() => [
+  { id: 'reading', label: t('settings.groupReading'), icon: Palette },
+  { id: 'interaction', label: t('settings.groupInteraction'), icon: MousePointerClick },
+  { id: 'account', label: t('settings.groupAccount'), icon: Cloud },
+  { id: 'network', label: t('settings.groupNetwork'), icon: Globe },
+  { id: 'system', label: t('settings.groupSystem'), icon: HardDrive },
+])
 
 const pageTurnOptions = computed<Array<{ id: PageTurnAnimation; label: string; hint: string }>>(() => [
   { id: 'slide', label: t('reader.animSlide'), hint: t('reader.animSlideHint') },
@@ -188,11 +198,56 @@ async function handleOpenDataDir() {
 </script>
 
 <template>
-  <section class="hpf-rise-in mx-auto max-w-3xl px-6 py-8">
-    <h1 class="mb-6 text-xl font-semibold">{{ t('settings.title') }}</h1>
+  <section class="hpf-rise-in mx-auto w-full max-w-5xl px-4 py-6 sm:px-6 sm:py-8">
+    <h1 class="mb-5 text-xl font-semibold">{{ t('settings.title') }}</h1>
 
-    <div class="space-y-8">
-      <div>
+    <!-- 窄屏 / 触屏：顶部横向分类胶囊 -->
+    <nav
+      aria-label="Settings categories"
+      class="settings-tab-scroll mb-5 flex gap-1.5 overflow-x-auto pb-1 md:hidden"
+    >
+      <button
+        v-for="cat in settingCategories"
+        :key="cat.id"
+        type="button"
+        class="hpf-press inline-flex min-h-[40px] shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-medium transition"
+        :class="
+          activeCategory === cat.id
+            ? 'border-[var(--color-accent)] bg-[var(--color-accent)]/12 text-[var(--color-accent)]'
+            : 'border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] text-[var(--color-text-secondary)]'
+        "
+        @click="activeCategory = cat.id"
+      >
+        <component :is="cat.icon" aria-hidden="true" class="h-3.5 w-3.5" />
+        <span>{{ cat.label }}</span>
+      </button>
+    </nav>
+
+    <div class="flex flex-col gap-6 md:flex-row md:items-start">
+      <!-- 宽屏：左侧分类导航栏 -->
+      <aside class="hidden w-52 shrink-0 md:block">
+        <nav class="sticky top-6 space-y-1">
+          <button
+            v-for="cat in settingCategories"
+            :key="cat.id"
+            type="button"
+            class="hpf-press flex min-h-[40px] w-full items-center gap-2.5 rounded-xl px-3.5 py-2 text-left text-sm font-medium transition"
+            :class="
+              activeCategory === cat.id
+                ? 'bg-[var(--color-surface-raised)] text-[var(--color-accent)] shadow-xs ring-1 ring-[var(--color-border-subtle)]'
+                : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]/70 hover:text-[var(--color-text-primary)]'
+            "
+            @click="activeCategory = cat.id"
+          >
+            <component :is="cat.icon" aria-hidden="true" class="h-4 w-4 shrink-0" />
+            <span class="truncate">{{ cat.label }}</span>
+          </button>
+        </nav>
+      </aside>
+
+      <!-- 右侧内容区 -->
+      <div class="min-w-0 flex-1 space-y-6">
+      <div v-show="activeCategory === 'reading'">
         <h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">
           {{ t('settings.appearance') }}
         </h2>
@@ -226,7 +281,7 @@ async function handleOpenDataDir() {
         </div>
       </div>
 
-      <div>
+      <div v-show="activeCategory === 'reading'">
         <h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">
           {{ t('settings.typography') }}
         </h2>
@@ -270,7 +325,7 @@ async function handleOpenDataDir() {
         </div>
       </div>
 
-      <div>
+      <div v-show="activeCategory === 'interaction'">
         <h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">
           {{ t('reader.pageTurnAnimation') }}
         </h2>
@@ -301,9 +356,11 @@ async function handleOpenDataDir() {
         放在「翻页动画」之后 —— 两者都属于"翻页体验"，但这里是**输入方式**，
         动画是**视觉表现**，所以分成两块，避免一个区块塞太多开关。
       -->
-      <PageTurnSettings />
+      <div v-show="activeCategory === 'interaction'">
+        <PageTurnSettings />
+      </div>
 
-      <div>
+      <div v-show="activeCategory === 'reading'">
         <h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">
           {{ t('settings.language') }}
         </h2>
@@ -321,7 +378,7 @@ async function handleOpenDataDir() {
         </div>
       </div>
 
-      <div>
+      <div v-show="activeCategory === 'account'">
         <h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">
           {{ t('auth.account') }}
         </h2>
@@ -357,7 +414,7 @@ async function handleOpenDataDir() {
         </div>
       </div>
 
-      <div>
+      <div v-show="activeCategory === 'account'">
         <h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">
           {{ t('settings.server') }}
         </h2>
@@ -420,7 +477,7 @@ async function handleOpenDataDir() {
         </div>
       </div>
 
-      <div>
+      <div v-show="activeCategory === 'account'">
         <h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">
           {{ t('settings.sync') }}
         </h2>
@@ -465,7 +522,7 @@ async function handleOpenDataDir() {
         </div>
       </div>
 
-      <div>
+      <div v-show="activeCategory === 'system'">
         <h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">
           {{ t('settings.storage') }}
         </h2>
@@ -532,7 +589,7 @@ async function handleOpenDataDir() {
       </div>
 
       <!-- 网络代理设置 (Proxy) -->
-      <div>
+      <div v-show="activeCategory === 'network'">
         <h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">
           {{ t('settings.proxy') }}
         </h2>
@@ -642,7 +699,7 @@ async function handleOpenDataDir() {
         </div>
       </div>
 
-      <div>
+      <div v-show="activeCategory === 'system'">
         <h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">
           {{ t('settings.about') }}
         </h2>
@@ -653,6 +710,7 @@ async function handleOpenDataDir() {
           <dd>{{ info?.version ?? '—' }}</dd>
         </dl>
       </div>
+      </div>
     </div>
 
     <!--
@@ -661,3 +719,14 @@ async function handleOpenDataDir() {
     -->
   </section>
 </template>
+
+<style scoped>
+.settings-tab-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.settings-tab-scroll::-webkit-scrollbar {
+  display: none;
+}
+</style>

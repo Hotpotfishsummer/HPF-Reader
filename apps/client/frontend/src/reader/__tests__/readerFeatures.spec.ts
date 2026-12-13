@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import ReaderSearchPanel from '../components/ReaderSearchPanel.vue'
 import ReaderDrawer from '../components/ReaderDrawer.vue'
 import ReaderToolbar from '../components/ReaderToolbar.vue'
+import ReaderBottomBar from '../components/ReaderBottomBar.vue'
 import ReaderBookmarksPopover from '../components/ReaderBookmarksPopover.vue'
 import type { FoliateEngine } from '../useFoliateEngine'
 import { PlatformKey } from '@/platform'
@@ -477,5 +478,81 @@ describe('createWheelTurnHandler', () => {
     // 冷却期内的后续微小事件不应重复触发
     handler(fakeEvent)
     expect(onWheel).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('触屏 / 窄屏阅读器交互适配', () => {
+  it('ReaderToolbar 在 compact 模式下精简顶栏并通过更多菜单触发次级操作', async () => {
+    const wrapper = mount(ReaderToolbar, {
+      global: {
+        provide: {
+          [PlatformKey]: createTestPlatform(),
+        },
+      },
+      props: {
+        chapter: '第一章',
+        progress: 42,
+        tocOpen: false,
+        sanitizeSummary: '',
+        compact: true,
+        orientation: 'portrait',
+        columns: 1,
+        themeLabel: '纸白',
+        title: '测试书',
+        pinned: false,
+      },
+    })
+
+    // 顶栏不再塞入全部桌面图标，改由更多菜单收纳
+    expect(wrapper.find('[data-testid="toggle-bilingual"]').exists()).toBe(false)
+    const moreBtn = wrapper.find('[data-testid="toolbar-more"]')
+    expect(moreBtn.exists()).toBe(true)
+
+    await moreBtn.trigger('click')
+    const menu = wrapper.find('[data-testid="toolbar-more-menu"]')
+    expect(menu.exists()).toBe(true)
+
+    const menuButtons = menu.findAll('button')
+    await menuButtons[1]!.trigger('click')
+    expect(wrapper.emitted('toggle-bilingual')).toHaveLength(1)
+  })
+
+  it('ReaderBottomBar 渲染触屏大按钮并正确触发目录、图谱、翻页等事件', async () => {
+    const wrapper = mount(ReaderBottomBar, {
+      props: {
+        progress: 42,
+        chapter: '第一章',
+        tocOpen: false,
+        themeLabel: '纸白',
+      },
+    })
+
+    await wrapper.find('[data-testid="bottom-prev-page"]').trigger('click')
+    await wrapper.find('[data-testid="bottom-next-page"]').trigger('click')
+    await wrapper.find('[data-testid="bottom-toggle-toc"]').trigger('click')
+    await wrapper.find('[data-testid="bottom-toggle-graph"]').trigger('click')
+    await wrapper.find('[data-testid="bottom-toggle-typography"]').trigger('click')
+
+    expect(wrapper.emitted('prev')).toHaveLength(1)
+    expect(wrapper.emitted('next')).toHaveLength(1)
+    expect(wrapper.emitted('toggle-toc')).toHaveLength(1)
+    expect(wrapper.emitted('toggle-graph')).toHaveLength(1)
+    expect(wrapper.emitted('toggle-typography')).toHaveLength(1)
+  })
+
+  it('ReaderDrawer 在桌面独立窗口模式（hideGraphTab=true）下隐藏冗余图谱 Tab', () => {
+    const wrapper = mount(ReaderDrawer, {
+      props: {
+        tab: 'toc',
+        toc: [],
+        annotations: [],
+        engine: createMockEngine(),
+        bookTitle: '测试书',
+        hideGraphTab: true,
+      },
+    })
+
+    expect(wrapper.find('[data-testid="drawer-tab-graph"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="drawer-tab-toc"]').exists()).toBe(true)
   })
 })

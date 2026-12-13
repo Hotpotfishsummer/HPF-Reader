@@ -166,4 +166,41 @@ describe('runtime 装配：过期 token 下书库首屏不该报错', () => {
     expect(err).toBeInstanceOf(Error)
     expect(state.refreshCalls, '未登录不该触发刷新').toBe(0)
   })
+
+  it('★ 跨窗口场景：另一窗口完成令牌轮换后，本窗口直接复用新凭据（不吃 401，也不重放旧 refreshToken）', async () => {
+    const { state, fetchImpl } = fakeServer()
+    const storage = createMemoryStorage({ [SESSION_STORAGE_KEY]: storedSession() })
+
+    const mainWin = createSyncRuntime({ baseUrl: 'http://fake.test', storage, fetchImpl })
+    const graphWin = createSyncRuntime({ baseUrl: 'http://fake.test', storage, fetchImpl })
+
+    // 主窗口通过 engine（或 client）刷新了令牌并落盘到共享 storage
+    await mainWin.session.refresh()
+    expect(state.refreshCalls).toBe(1)
+
+    // 图谱窗口随后发请求：应通过 syncFromStorage 直接带上最新 accessToken，不再吃 401
+    const page = await graphWin.client.request<{ items: unknown[] }>('/v1/books?limit=10')
+    expect(page.items).toEqual([])
+    expect(state.refreshCalls).toBe(1)
+    expect(state.listCalls).toBe(1)
+    expect(state.listAuth[0]).toBe('Bearer fresh-access-1')
+  })
+
+  it('★ 跨窗口并发：engine.session.refresh() 与 client 401 同时触发时共享单飞，不吊销会话', async () => {
+    const { state, fetchImpl } = fakeServer()
+    const storage = createMemoryStorage({ [SESSION_STORAGE_KEY]: storedSession() })
+
+    const mainWin = createSyncRuntime({ baseUrl: 'http://fake.test', storage, fetchImpl })
+    const graphWin = createSyncRuntime({ baseUrl: 'http://fake.test', storage, fetchImpl })
+
+    // 主窗口 sync engine 主动刷新与图谱窗口 401 自动刷新并发发生
+    const [r1, r2] = await Promise.all([
+      mainWin.session.refresh(),
+      graphWin.client.request<{ items: unknown[] }>('/v1/books?limit=10'),
+    ])
+
+    expect(r1.accessToken).toBe('fresh-access-1')
+    expect(r2.items).toEqual([])
+    expect(state.refreshCalls, '跨窗口并发刷新必须只请求一次 /v1/auth/refresh').toBe(1)
+  })
 })

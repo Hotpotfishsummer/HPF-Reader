@@ -1,17 +1,19 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import WindowControls from '@/app/components/WindowControls.vue'
 import { usePlatform } from '@/platform'
 import {
   ArrowLeft,
   Bookmark,
+  BookOpen,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Languages,
   Maximize2,
   Minimize2,
+  MoreHorizontal,
   Network,
   PanelLeft,
   Pin,
@@ -25,19 +27,13 @@ import {
 const platform = usePlatform()
 
 /**
- * 阅读器工具栏。
+ * 阅读器顶部工具栏。
  *
- * ★ 自适应（task-12 §3）：同一套按钮在窄屏竖屏下压缩成图标，在宽屏下显示文字标签。
- * 判断依据由 ReaderView 的 useReaderLayout 传来（`compact` / `orientation`），
- * 组件内**不**自己读 window —— 阈值只在一个地方维护。
- *
- * ★ 动效改造（本次）三件事：
- *   1. 去掉 `backdrop-blur`。工具栏下面就是 `pt-12` 的留白（正文永远不会滚到它
- *      后面），这层模糊每帧都在做一次全宽 backdrop-filter，纯属白烧 GPU。
- *   2. 进度从"只有个百分比数字"变成**工具栏底边的进度轨道**：
- *      `transform: scaleX()` 驱动，纯合成层，翻页时零重绘。
- *      用宽度百分比做进度会每帧重排 —— 这正是很多阅读器进度条发涩的原因。
- *   3. 按钮统一 `.hpf-press`：按下时 96% 缩放，用 transform 而不是换背景色。
+ * 适配策略：
+ * - 宽屏桌面态（compact === false）：清晰分组（导航/书签搜索 · 标题进度 · AI/图谱/阅读外观 · 翻页/窗口），
+ *   按钮统一 34×34px 圆角热区，在触屏设备上（@media pointer: coarse）自动放大至 44×44px。
+ * - 窄屏 / 触屏竖屏态（compact === true）：精简为「返回 · 标题 · 搜索 · 书签 · 更多(⋯)」，
+ *   其余高频入口交由底部 ReaderBottomBar 单手触达，杜绝横向溢出与误触。
  */
 const props = defineProps<{
   chapter: string
@@ -85,10 +81,32 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
+const moreMenuOpen = ref(false)
+const moreMenuRef = ref<HTMLElement | null>(null)
+
+function handleDocPointerDown(event: PointerEvent): void {
+  if (!moreMenuOpen.value) return
+  const target = event.target as Node | null
+  if (target && moreMenuRef.value?.contains(target)) return
+  moreMenuOpen.value = false
+}
+
+onMounted(() => {
+  document.addEventListener('pointerdown', handleDocPointerDown)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', handleDocPointerDown)
+})
+
 function handleHeaderDblClick(event: MouseEvent): void {
   const target = event.target as HTMLElement | null
   if (target?.closest?.('button, a, input, select, textarea, [data-no-drag]')) return
   void platform.window?.toggleMaximize()
+}
+
+function triggerFromMore(fn: () => void): void {
+  moreMenuOpen.value = false
+  fn()
 }
 
 /** 无障碍标签永远用完整文字，视觉上可以只放图标。 */
@@ -96,15 +114,19 @@ const backLabel = computed(() => t('reader.back'))
 const prevLabel = computed(() => t('reader.prev'))
 const nextLabel = computed(() => t('reader.next'))
 const tocLabel = computed(() => t('reader.toc'))
-/**
- * pin 的提示文案。
- * ★ pin 与非 pin 必须**不同**，否则用户看不出当前处于哪种状态 —— 这类开关最容易踩的坑：
- *   图标一样、标签一样，点了不知道到底有没有生效。
- */
 const pinLabel = computed(() => (props.pinned ? t('reader.unpinBar') : t('reader.pinBar')))
 
 /** 进度夹到 0~100：引擎在极少数中间态会给到 1.0000001 这类值。 */
 const progressRatio = computed(() => Math.min(1, Math.max(0, props.progress / 100)))
+
+const hasActiveMoreItem = computed(
+  () =>
+    Boolean(props.bilingualOpen) ||
+    Boolean(props.glossaryOpen) ||
+    Boolean(props.bookmarksOpen) ||
+    Boolean(props.pinned) ||
+    Boolean(props.isFullscreen),
+)
 </script>
 
 <template>
@@ -112,250 +134,409 @@ const progressRatio = computed(() => Math.min(1, Math.max(0, props.progress / 10
     data-testid="reader-toolbar"
     :data-compact="props.compact ? 'true' : 'false'"
     :data-columns="String(props.columns)"
-    class="absolute inset-x-0 top-0 z-10 flex h-12 items-center gap-1.5 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)]/90 px-2 backdrop-blur sm:gap-2 sm:px-3"
+    class="absolute inset-x-0 top-0 z-10 flex min-h-12 items-center gap-1 border-b border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)]/95 px-2 backdrop-blur-sm sm:gap-1.5 sm:px-3"
     :class="{ 'pl-20': platform.window?.isMacTrafficLights }"
     style="--wails-draggable: drag; padding-top: env(safe-area-inset-top, 0px);"
     @dblclick="handleHeaderDblClick"
   >
+    <!-- 左侧导航组 -->
     <button
       type="button"
       data-testid="back"
       :aria-label="backLabel"
       :title="backLabel"
-      class="hpf-press hpf-focus shrink-0 rounded px-2 py-1 text-sm hover:bg-[var(--color-surface-sunken)]"
+      class="reader-tb-btn hpf-press hpf-focus shrink-0 rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]"
       @click="emit('back')"
     >
       <ArrowLeft aria-hidden="true" class="h-4 w-4" />
     </button>
 
-    <button
-      type="button"
-      data-testid="toggle-toc"
-      :aria-label="tocLabel"
-      :title="tocLabel"
-      class="hpf-press hpf-focus shrink-0 rounded px-2 py-1 text-sm hover:bg-[var(--color-surface-sunken)]"
-      :class="props.tocOpen ? 'text-[var(--color-text-primary)]' : 'text-[var(--color-text-secondary)]'"
-      @click="emit('toggle-toc')"
-    >
-      <PanelLeft aria-hidden="true" class="h-4 w-4" />
-    </button>
-
-    <!-- 书签按钮组：左侧点击标记/取消当前页，右侧点击查看书签面板 -->
-    <div
-      class="flex shrink-0 items-center rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface)]"
-      :class="props.bookmarked ? 'border-warning/60' : ''"
-    >
+    <!-- 宽屏态：目录、书签组、图钉、搜索 -->
+    <template v-if="!props.compact">
       <button
         type="button"
-        data-testid="toggle-bookmark"
-        :aria-label="t('reader.bookmark')"
-        :title="`${t('reader.bookmark')} (Ctrl+B)`"
-        class="hpf-press hpf-focus shrink-0 rounded-l px-2 py-1 text-sm transition"
-        :class="props.bookmarked ? 'text-warning-fg font-bold bg-warning/15' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]'"
-        @click="emit('toggle-bookmark')"
+        data-testid="toggle-toc"
+        :aria-label="tocLabel"
+        :title="tocLabel"
+        class="reader-tb-btn hpf-press hpf-focus shrink-0 rounded-lg transition"
+        :class="
+          props.tocOpen
+            ? 'bg-[var(--color-accent)]/12 font-semibold text-[var(--color-accent)]'
+            : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]'
+        "
+        @click="emit('toggle-toc')"
       >
-        <Bookmark
+        <PanelLeft aria-hidden="true" class="h-4 w-4" />
+      </button>
+
+      <!-- 书签按钮组：左侧点击标记/取消当前页，右侧点击查看书签面板 -->
+      <div
+        class="flex shrink-0 items-center rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface)]"
+        :class="props.bookmarked ? 'border-warning/60' : ''"
+      >
+        <button
+          type="button"
+          data-testid="toggle-bookmark"
+          :aria-label="t('reader.bookmark')"
+          :title="`${t('reader.bookmark')} (Ctrl+B)`"
+          class="reader-tb-btn hpf-press hpf-focus shrink-0 rounded-l-lg transition"
+          :class="
+            props.bookmarked
+              ? 'bg-warning/15 font-bold text-warning-fg'
+              : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]'
+          "
+          @click="emit('toggle-bookmark')"
+        >
+          <Bookmark
+            aria-hidden="true"
+            class="h-4 w-4"
+            :fill="props.bookmarked ? 'currentColor' : 'none'"
+          />
+        </button>
+
+        <button
+          type="button"
+          data-testid="open-bookmarks-panel"
+          :aria-label="t('reader.bookmarksView') || '查看书签'"
+          :title="`${t('reader.bookmarksView') || '查看书签'} (${props.bookmarkCount ?? 0})`"
+          class="hpf-press hpf-focus flex min-h-[34px] shrink-0 items-center justify-center rounded-r-lg border-l border-[var(--color-border-subtle)] px-2 text-xs transition"
+          :class="
+            props.bookmarksOpen
+              ? 'bg-warning/25 font-semibold text-warning-fg'
+              : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]'
+          "
+          @click="emit('toggle-bookmarks')"
+        >
+          <span
+            v-if="(props.bookmarkCount ?? 0) > 0"
+            class="text-[11px] font-semibold tabular-nums text-warning-fg"
+          >
+            {{ props.bookmarkCount }}
+          </span>
+          <ChevronDown v-else aria-hidden="true" class="h-3.5 w-3.5 opacity-70" />
+        </button>
+      </div>
+
+      <button
+        type="button"
+        data-testid="toggle-pin"
+        :aria-label="pinLabel"
+        :title="pinLabel"
+        :aria-pressed="props.pinned ? 'true' : 'false'"
+        class="reader-tb-btn hpf-press hpf-focus shrink-0 rounded-lg hover:bg-[var(--color-surface-sunken)]"
+        :class="props.pinned ? 'text-[var(--color-accent)]' : 'text-[var(--color-text-secondary)]'"
+        @click="emit('toggle-pin')"
+      >
+        <Pin
           aria-hidden="true"
           class="h-4 w-4"
-          :fill="props.bookmarked ? 'currentColor' : 'none'"
+          :fill="props.pinned ? 'currentColor' : 'none'"
         />
       </button>
 
       <button
         type="button"
-        data-testid="open-bookmarks-panel"
-        :aria-label="t('reader.bookmarksView') || '查看书签'"
-        :title="`${t('reader.bookmarksView') || '查看书签'} (${props.bookmarkCount ?? 0})`"
-        class="hpf-press hpf-focus shrink-0 border-l border-[var(--color-border-subtle)] px-1.5 py-1 text-xs transition"
-        :class="props.bookmarksOpen
-          ? 'bg-warning/25 text-warning-fg text-warning-fg font-semibold'
-          : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]'"
-        @click="emit('toggle-bookmarks')"
+        data-testid="toggle-search"
+        :aria-label="t('reader.search')"
+        :title="`${t('reader.search')} (Ctrl+F)`"
+        class="reader-tb-btn hpf-press hpf-focus shrink-0 rounded-lg transition"
+        :class="
+          props.searchOpen
+            ? 'bg-[var(--color-accent)]/12 font-bold text-[var(--color-accent)]'
+            : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]'
+        "
+        @click="emit('toggle-search')"
       >
-        <span v-if="(props.bookmarkCount ?? 0) > 0" class="tabular-nums font-semibold text-[11px] text-warning-fg text-warning-fg">{{ props.bookmarkCount }}</span>
-        <ChevronDown v-else aria-hidden="true" class="h-3 w-3 opacity-70" />
+        <Search aria-hidden="true" class="h-4 w-4" />
       </button>
-    </div>
+    </template>
 
-    <!--
-      ★ pin（本次动线优化）：把"自动隐藏"与"常驻"两种状态显式分开。
-      没有这个开关时，用户只能靠"把光标挪到顶部"来找回状态栏，很容易以为它坏了。
-    -->
-    <button
-      type="button"
-      data-testid="toggle-pin"
-      :aria-label="pinLabel"
-      :title="pinLabel"
-      :aria-pressed="props.pinned ? 'true' : 'false'"
-      class="hpf-press hpf-focus shrink-0 rounded px-2 py-1 text-sm hover:bg-[var(--color-surface-sunken)]"
-      :class="props.pinned ? 'text-[var(--color-accent)]' : 'text-[var(--color-text-secondary)]'"
-      @click="emit('toggle-pin')"
-    >
-      <Pin
-        aria-hidden="true"
-        class="h-4 w-4"
-        :fill="props.pinned ? 'currentColor' : 'none'"
-      />
-    </button>
-
-    <button
-      type="button"
-      data-testid="toggle-search"
-      :aria-label="t('reader.search')"
-      :title="`${t('reader.search')} (Ctrl+F)`"
-      class="hpf-press hpf-focus shrink-0 rounded px-2 py-1 text-sm transition"
-      :class="props.searchOpen ? 'text-[var(--color-accent)] font-bold bg-[var(--color-accent)]/10' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]'"
-      @click="emit('toggle-search')"
-    >
-      <Search aria-hidden="true" class="h-4 w-4" />
-    </button>
-
-    <span class="min-w-0 flex-1 truncate text-center text-sm text-[var(--color-text-secondary)]">
-      <span class="text-[var(--color-text-primary)]">{{ props.chapter || props.title }}</span>
+    <!-- 中间：章节名 -->
+    <span class="min-w-0 flex-1 truncate px-1 text-center text-sm font-medium text-[var(--color-text-primary)]">
+      {{ props.chapter || props.title }}
     </span>
 
-    <span
-      data-testid="progress"
-      class="shrink-0 text-xs tabular-nums text-[var(--color-text-secondary)]"
-      :title="props.sanitizeSummary"
-    >
-      {{ props.progress }}%
-    </span>
+    <!-- 宽屏态：进度 + AI/图谱组 + 阅读外观组 + 翻页/全屏/窗口控制 -->
+    <template v-if="!props.compact">
+      <span
+        data-testid="progress"
+        class="shrink-0 rounded-full bg-[var(--color-surface-sunken)] px-2 py-0.5 text-xs font-medium tabular-nums text-[var(--color-text-secondary)]"
+        :title="props.sanitizeSummary"
+      >
+        {{ props.progress }}%
+      </span>
 
-    <span
-      v-if="sanitizeSummary && !props.compact"
-      class="hidden shrink-0 text-xs text-[var(--color-text-secondary)] lg:inline"
-      :title="sanitizeSummary"
-    >
-      L2
-    </span>
+      <span aria-hidden="true" class="mx-0.5 hidden h-4 w-px shrink-0 bg-[var(--color-border-subtle)] md:inline-block" />
 
-    <!-- ★ AI 入口（task-23）：整书翻译 + 术语表 -->
-    <button
-      type="button"
-      data-testid="toggle-ai"
-      :aria-label="t('ai.bookEntry')"
-      :title="t('ai.bookEntry')"
-      class="hpf-press hpf-focus shrink-0 rounded px-2 py-1 text-sm transition"
-      :class="props.aiOpen ? 'text-[var(--color-accent)] font-bold bg-[var(--color-accent)]/10' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]'"
-      @click="emit('toggle-ai')"
-    >
-      <Sparkles aria-hidden="true" class="h-4 w-4" />
-    </button>
+      <!-- AI 与知识辅助组 -->
+      <button
+        type="button"
+        data-testid="toggle-ai"
+        :aria-label="t('ai.bookEntry')"
+        :title="t('ai.bookEntry')"
+        class="reader-tb-btn hpf-press hpf-focus shrink-0 rounded-lg transition"
+        :class="
+          props.aiOpen
+            ? 'bg-[var(--color-accent)]/12 font-bold text-[var(--color-accent)]'
+            : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]'
+        "
+        @click="emit('toggle-ai')"
+      >
+        <Sparkles aria-hidden="true" class="h-4 w-4" />
+      </button>
 
-    <!-- ★ 人物关系图谱快捷入口：直接展开左侧抽屉并切到图谱 Tab -->
-    <button
-      type="button"
-      data-testid="toggle-graph"
-      :aria-label="t('reader.graph')"
-      :title="t('reader.graph')"
-      class="hpf-press hpf-focus shrink-0 rounded px-2 py-1 text-sm transition"
-      :class="props.graphOpen ? 'text-[var(--color-accent)] font-bold bg-[var(--color-accent)]/10' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]'"
-      @click="emit('toggle-graph')"
-    >
-      <Network aria-hidden="true" class="h-4 w-4" />
-    </button>
+      <button
+        type="button"
+        data-testid="toggle-graph"
+        :aria-label="t('reader.graph')"
+        :title="t('reader.graph')"
+        class="reader-tb-btn hpf-press hpf-focus shrink-0 rounded-lg transition"
+        :class="
+          props.graphOpen
+            ? 'bg-[var(--color-accent)]/12 font-bold text-[var(--color-accent)]'
+            : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]'
+        "
+        @click="emit('toggle-graph')"
+      >
+        <Network aria-hidden="true" class="h-4 w-4" />
+      </button>
 
-    <button
-      type="button"
-      data-testid="toggle-bilingual"
-      aria-label="双语对照"
-      title="双语对照"
-      class="shrink-0 rounded px-2 py-1 text-sm transition"
-      :class="props.bilingualOpen ? 'text-[var(--color-accent)] font-bold bg-[var(--color-accent)]/10' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]'"
-      @click="emit('toggle-bilingual')"
-    >
-      <Languages aria-hidden="true" class="h-4 w-4" />
-    </button>
+      <button
+        type="button"
+        data-testid="toggle-bilingual"
+        :aria-label="t('reader.bilingual')"
+        :title="t('reader.bilingual')"
+        class="reader-tb-btn hpf-press hpf-focus shrink-0 rounded-lg transition"
+        :class="
+          props.bilingualOpen
+            ? 'bg-[var(--color-accent)]/12 font-bold text-[var(--color-accent)]'
+            : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]'
+        "
+        @click="emit('toggle-bilingual')"
+      >
+        <Languages aria-hidden="true" class="h-4 w-4" />
+      </button>
 
-    <button
-      type="button"
-      data-testid="toggle-glossary"
-      :aria-label="t('ai.glossaryEntry')"
-      :title="t('ai.glossaryEntry')"
-      class="hpf-press hpf-focus shrink-0 rounded px-2 py-1 text-sm transition"
-      :class="props.glossaryOpen ? 'text-[var(--color-accent)] font-bold bg-[var(--color-accent)]/10' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]'"
-      @click="emit('toggle-glossary')"
-    >
-      <BookOpen aria-hidden="true" class="h-4 w-4" />
-    </button>
+      <button
+        type="button"
+        data-testid="toggle-glossary"
+        :aria-label="t('ai.glossaryEntry')"
+        :title="t('ai.glossaryEntry')"
+        class="reader-tb-btn hpf-press hpf-focus shrink-0 rounded-lg transition"
+        :class="
+          props.glossaryOpen
+            ? 'bg-[var(--color-accent)]/12 font-bold text-[var(--color-accent)]'
+            : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]'
+        "
+        @click="emit('toggle-glossary')"
+      >
+        <BookOpen aria-hidden="true" class="h-4 w-4" />
+      </button>
 
-    <button
-      type="button"
-      data-testid="toggle-tts"
-      :aria-label="t('reader.tts')"
-      :title="t('reader.tts')"
-      class="shrink-0 rounded px-2 py-1 text-sm transition"
-      :class="props.ttsOpen ? 'text-[var(--color-accent)] font-bold bg-[var(--color-accent)]/10' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]'"
-      @click="emit('toggle-tts')"
-    >
-      <Volume2 aria-hidden="true" class="h-4 w-4" />
-    </button>
+      <span aria-hidden="true" class="mx-0.5 hidden h-4 w-px shrink-0 bg-[var(--color-border-subtle)] md:inline-block" />
 
-    <button
-      type="button"
-      data-testid="toggle-typography"
-      :aria-label="t('reader.typography')"
-      :title="t('reader.typography')"
-      class="shrink-0 rounded px-2 py-1 text-sm transition"
-      :class="props.typographyOpen ? 'text-[var(--color-accent)] font-bold bg-[var(--color-accent)]/10' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]'"
-      @click="emit('toggle-typography')"
-    >
-      <Type aria-hidden="true" class="h-4 w-4" />
-    </button>
+      <!-- 朗读与排版外观组 -->
+      <button
+        type="button"
+        data-testid="toggle-tts"
+        :aria-label="t('reader.tts')"
+        :title="t('reader.tts')"
+        class="reader-tb-btn hpf-press hpf-focus shrink-0 rounded-lg transition"
+        :class="
+          props.ttsOpen
+            ? 'bg-[var(--color-accent)]/12 font-bold text-[var(--color-accent)]'
+            : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]'
+        "
+        @click="emit('toggle-tts')"
+      >
+        <Volume2 aria-hidden="true" class="h-4 w-4" />
+      </button>
 
-    <button
-      type="button"
-      data-testid="cycle-theme"
-      :aria-label="props.themeLabel"
-      :title="props.themeLabel"
-      class="hpf-press hpf-focus shrink-0 rounded px-2 py-1 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]"
-      @click="emit('cycle-theme')"
-    >
-      <Sun aria-hidden="true" class="h-4 w-4" />
-    </button>
+      <button
+        type="button"
+        data-testid="toggle-typography"
+        :aria-label="t('reader.typography')"
+        :title="t('reader.typography')"
+        class="reader-tb-btn hpf-press hpf-focus shrink-0 rounded-lg transition"
+        :class="
+          props.typographyOpen
+            ? 'bg-[var(--color-accent)]/12 font-bold text-[var(--color-accent)]'
+            : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]'
+        "
+        @click="emit('toggle-typography')"
+      >
+        <Type aria-hidden="true" class="h-4 w-4" />
+      </button>
 
-    <button
-      type="button"
-      data-testid="prev-page"
-      :aria-label="prevLabel"
-      :title="prevLabel"
-      class="hpf-press hpf-focus shrink-0 rounded px-2 py-1 text-sm hover:bg-[var(--color-surface-sunken)]"
-      @click="emit('prev')"
-    >
-      <ChevronLeft aria-hidden="true" class="h-4 w-4" />
-    </button>
+      <button
+        type="button"
+        data-testid="cycle-theme"
+        :aria-label="props.themeLabel"
+        :title="props.themeLabel"
+        class="reader-tb-btn hpf-press hpf-focus shrink-0 rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]"
+        @click="emit('cycle-theme')"
+      >
+        <Sun aria-hidden="true" class="h-4 w-4" />
+      </button>
 
-    <button
-      type="button"
-      data-testid="next-page"
-      :aria-label="nextLabel"
-      :title="nextLabel"
-      class="hpf-press hpf-focus shrink-0 rounded px-2 py-1 text-sm hover:bg-[var(--color-surface-sunken)]"
-      @click="emit('next')"
-    >
-      <ChevronRight aria-hidden="true" class="h-4 w-4" />
-    </button>
+      <span aria-hidden="true" class="mx-0.5 hidden h-4 w-px shrink-0 bg-[var(--color-border-subtle)] md:inline-block" />
 
-    <button
-      type="button"
-      data-testid="toggle-fullscreen"
-      :aria-label="props.isFullscreen ? '退出全屏' : '全屏 (F11)'"
-      :title="props.isFullscreen ? '退出全屏 (F11)' : '全屏 (F11)'"
-      class="hpf-press hpf-focus shrink-0 rounded px-2 py-1 text-sm text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]"
-      @click="emit('toggle-fullscreen')"
-    >
-      <Minimize2 v-if="props.isFullscreen" aria-hidden="true" class="h-3.5 w-3.5" />
-      <Maximize2 v-else aria-hidden="true" class="h-3.5 w-3.5" />
-    </button>
+      <!-- 翻页与全屏 -->
+      <button
+        type="button"
+        data-testid="prev-page"
+        :aria-label="prevLabel"
+        :title="prevLabel"
+        class="reader-tb-btn hpf-press hpf-focus shrink-0 rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]"
+        @click="emit('prev')"
+      >
+        <ChevronLeft aria-hidden="true" class="h-4 w-4" />
+      </button>
 
-    <WindowControls />
+      <button
+        type="button"
+        data-testid="next-page"
+        :aria-label="nextLabel"
+        :title="nextLabel"
+        class="reader-tb-btn hpf-press hpf-focus shrink-0 rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]"
+        @click="emit('next')"
+      >
+        <ChevronRight aria-hidden="true" class="h-4 w-4" />
+      </button>
 
-    <!--
-      进度轨道：贴着工具栏底边，2px。
-      ★ 用 scaleX 而不是 width —— width 每变一次都要重排整条工具栏。
-      纯装饰，不参与无障碍树（进度已经由上面的百分比文字表达）。
-    -->
+      <button
+        type="button"
+        data-testid="toggle-fullscreen"
+        :aria-label="props.isFullscreen ? '退出全屏' : '全屏 (F11)'"
+        :title="props.isFullscreen ? '退出全屏 (F11)' : '全屏 (F11)'"
+        class="reader-tb-btn hpf-press hpf-focus shrink-0 rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]"
+        @click="emit('toggle-fullscreen')"
+      >
+        <Minimize2 v-if="props.isFullscreen" aria-hidden="true" class="h-3.5 w-3.5" />
+        <Maximize2 v-else aria-hidden="true" class="h-3.5 w-3.5" />
+      </button>
+
+      <WindowControls />
+    </template>
+
+    <!-- 窄屏 / 触屏紧凑态右侧：仅保留 搜索 · 书签 · 更多(⋯)，确保 44px 热区且零溢出 -->
+    <template v-else>
+      <button
+        type="button"
+        data-testid="toggle-search"
+        :aria-label="t('reader.search')"
+        class="reader-tb-btn reader-tb-btn-touch hpf-press hpf-focus shrink-0 rounded-xl transition"
+        :class="
+          props.searchOpen
+            ? 'bg-[var(--color-accent)]/12 text-[var(--color-accent)]'
+            : 'text-[var(--color-text-secondary)] active:bg-[var(--color-surface-sunken)]'
+        "
+        @click="emit('toggle-search')"
+      >
+        <Search aria-hidden="true" class="h-[18px] w-[18px]" />
+      </button>
+
+      <button
+        type="button"
+        data-testid="toggle-bookmark"
+        :aria-label="t('reader.bookmark')"
+        class="reader-tb-btn reader-tb-btn-touch hpf-press hpf-focus shrink-0 rounded-xl transition"
+        :class="
+          props.bookmarked
+            ? 'bg-warning/15 text-warning-fg'
+            : 'text-[var(--color-text-secondary)] active:bg-[var(--color-surface-sunken)]'
+        "
+        @click="emit('toggle-bookmark')"
+      >
+        <Bookmark
+          aria-hidden="true"
+          class="h-[18px] w-[18px]"
+          :fill="props.bookmarked ? 'currentColor' : 'none'"
+        />
+      </button>
+
+      <div ref="moreMenuRef" class="relative shrink-0">
+        <button
+          type="button"
+          data-testid="toolbar-more"
+          :aria-label="t('reader.moreTools')"
+          :aria-expanded="moreMenuOpen ? 'true' : 'false'"
+          class="reader-tb-btn reader-tb-btn-touch hpf-press hpf-focus rounded-xl transition"
+          :class="
+            moreMenuOpen || hasActiveMoreItem
+              ? 'bg-[var(--color-accent)]/12 text-[var(--color-accent)]'
+              : 'text-[var(--color-text-secondary)] active:bg-[var(--color-surface-sunken)]'
+          "
+          @click="moreMenuOpen = !moreMenuOpen"
+        >
+          <MoreHorizontal aria-hidden="true" class="h-5 w-5" />
+        </button>
+
+        <div
+          v-if="moreMenuOpen"
+          data-testid="toolbar-more-menu"
+          class="absolute right-0 top-full z-30 mt-1.5 w-48 overflow-hidden rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] py-1.5 text-sm shadow-xl"
+        >
+          <button
+            type="button"
+            class="flex min-h-[44px] w-full items-center gap-3 px-3.5 text-left transition hover:bg-[var(--color-surface-sunken)]"
+            :class="props.bookmarksOpen ? 'font-semibold text-warning-fg' : 'text-[var(--color-text-primary)]'"
+            @click="triggerFromMore(() => emit('toggle-bookmarks'))"
+          >
+            <Bookmark aria-hidden="true" class="h-4 w-4 shrink-0" />
+            <span class="flex-1 truncate">{{ t('reader.bookmarksView') || t('reader.bookmark') }}</span>
+            <span v-if="(props.bookmarkCount ?? 0) > 0" class="text-xs tabular-nums text-[var(--color-text-tertiary)]">
+              {{ props.bookmarkCount }}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="flex min-h-[44px] w-full items-center gap-3 px-3.5 text-left transition hover:bg-[var(--color-surface-sunken)]"
+            :class="props.bilingualOpen ? 'font-semibold text-[var(--color-accent)]' : 'text-[var(--color-text-primary)]'"
+            @click="triggerFromMore(() => emit('toggle-bilingual'))"
+          >
+            <Languages aria-hidden="true" class="h-4 w-4 shrink-0" />
+            <span class="truncate">{{ t('reader.bilingual') }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="flex min-h-[44px] w-full items-center gap-3 px-3.5 text-left transition hover:bg-[var(--color-surface-sunken)]"
+            :class="props.glossaryOpen ? 'font-semibold text-[var(--color-accent)]' : 'text-[var(--color-text-primary)]'"
+            @click="triggerFromMore(() => emit('toggle-glossary'))"
+          >
+            <BookOpen aria-hidden="true" class="h-4 w-4 shrink-0" />
+            <span class="truncate">{{ t('ai.glossaryEntry') }}</span>
+          </button>
+
+          <div class="my-1 border-t border-[var(--color-border-subtle)]/70" />
+
+          <button
+            type="button"
+            class="flex min-h-[44px] w-full items-center gap-3 px-3.5 text-left transition hover:bg-[var(--color-surface-sunken)]"
+            :class="props.pinned ? 'font-semibold text-[var(--color-accent)]' : 'text-[var(--color-text-primary)]'"
+            @click="triggerFromMore(() => emit('toggle-pin'))"
+          >
+            <Pin aria-hidden="true" class="h-4 w-4 shrink-0" :fill="props.pinned ? 'currentColor' : 'none'" />
+            <span class="truncate">{{ pinLabel }}</span>
+          </button>
+
+          <button
+            type="button"
+            class="flex min-h-[44px] w-full items-center gap-3 px-3.5 text-left transition hover:bg-[var(--color-surface-sunken)]"
+            :class="props.isFullscreen ? 'font-semibold text-[var(--color-accent)]' : 'text-[var(--color-text-primary)]'"
+            @click="triggerFromMore(() => emit('toggle-fullscreen'))"
+          >
+            <Minimize2 v-if="props.isFullscreen" aria-hidden="true" class="h-4 w-4 shrink-0" />
+            <Maximize2 v-else aria-hidden="true" class="h-4 w-4 shrink-0" />
+            <span class="truncate">{{ props.isFullscreen ? '退出全屏' : '全屏' }}</span>
+          </button>
+        </div>
+      </div>
+    </template>
+
+    <!-- 进度轨道：贴着工具栏底边，2px，使用 scaleX 纯合成层 -->
     <div aria-hidden="true" class="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-[var(--color-surface-sunken)]">
       <div
         data-testid="progress-rail"
@@ -365,3 +546,27 @@ const progressRatio = computed(() => Math.min(1, Math.max(0, props.progress / 10
     </div>
   </header>
 </template>
+
+<style scoped>
+.reader-tb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0 6px;
+}
+
+.reader-tb-btn-touch {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+/* 触屏设备（即使在横屏平板上）也强制 44×44px 触控热区 */
+@media (pointer: coarse) {
+  .reader-tb-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+</style>

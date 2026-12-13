@@ -19,8 +19,12 @@ const props = defineProps<{
   showClose?: boolean
   /** 当前书 id（人物图谱等按书面板用）。 */
   bookId?: string
+  /** 当前书格式（供图谱面板判断 PDF/CBZ 等格式是否支持后台 AI）。 */
+  bookFormat?: string
   /** 当前阅读章节序号（lastLocation.index），图谱按它做防剧透过滤。 */
   currentChapterIndex?: number
+  /** 桌面端点击图谱直接开独立窗口时，隐藏抽屉内冗余的图谱 Tab。 */
+  hideGraphTab?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -119,13 +123,13 @@ async function copyMarkdownExport(): Promise<void> {
 
 <template>
   <div class="flex h-full flex-col">
-    <!-- 抽屉顶部 Tab 切换 -->
-    <div class="mb-2 flex items-center justify-between border-b border-[var(--color-border-subtle)] pb-2">
-      <div class="flex items-center gap-1 overflow-x-auto text-xs font-semibold">
+    <!-- 抽屉顶部 Tab 切换（无丑陋横向滚动条，触屏加大热区） -->
+    <div class="mb-2.5 flex items-center justify-between gap-1.5 border-b border-[var(--color-border-subtle)] pb-2">
+      <div class="drawer-tab-scroll flex min-w-0 flex-1 items-center gap-1 overflow-x-auto text-xs font-semibold">
         <button
           type="button"
           data-testid="drawer-tab-toc"
-          class="shrink-0 rounded px-2.5 py-1 transition"
+          class="drawer-tab-btn shrink-0 rounded-lg px-2.5 py-1.5 transition"
           :class="props.tab === 'toc' ? 'bg-[var(--color-accent)] text-white shadow-sm' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]'"
           @click="emit('update:tab', 'toc')"
         >
@@ -135,12 +139,12 @@ async function copyMarkdownExport(): Promise<void> {
         <button
           type="button"
           data-testid="drawer-tab-annotations"
-          class="flex shrink-0 items-center gap-1 rounded px-2.5 py-1 transition"
+          class="drawer-tab-btn flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 transition"
           :class="props.tab === 'annotations' ? 'bg-[var(--color-accent)] text-white shadow-sm' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]'"
           @click="emit('update:tab', 'annotations')"
         >
           <span>{{ t('reader.annotations') }}</span>
-          <span v-if="highlightsAndNotes.length > 0" class="rounded-full bg-black/10 dark:bg-white/10 px-1.5 py-0.2 text-[10px] tabular-nums">
+          <span v-if="highlightsAndNotes.length > 0" class="rounded-full bg-black/10 px-1.5 py-0.2 text-[10px] tabular-nums dark:bg-white/10">
             {{ highlightsAndNotes.length }}
           </span>
         </button>
@@ -148,12 +152,12 @@ async function copyMarkdownExport(): Promise<void> {
         <button
           type="button"
           data-testid="drawer-tab-bookmarks"
-          class="flex shrink-0 items-center gap-1 rounded px-2.5 py-1 transition"
+          class="drawer-tab-btn flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 transition"
           :class="props.tab === 'bookmarks' ? 'bg-[var(--color-accent)] text-white shadow-sm' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]'"
           @click="emit('update:tab', 'bookmarks')"
         >
           <span>{{ t('reader.bookmark') }}</span>
-          <span v-if="bookmarks.length > 0" class="rounded-full bg-black/10 dark:bg-white/10 px-1.5 py-0.2 text-[10px] tabular-nums">
+          <span v-if="bookmarks.length > 0" class="rounded-full bg-black/10 px-1.5 py-0.2 text-[10px] tabular-nums dark:bg-white/10">
             {{ bookmarks.length }}
           </span>
         </button>
@@ -161,7 +165,7 @@ async function copyMarkdownExport(): Promise<void> {
         <button
           type="button"
           data-testid="drawer-tab-search"
-          class="shrink-0 rounded px-2.5 py-1 transition"
+          class="drawer-tab-btn shrink-0 rounded-lg px-2.5 py-1.5 transition"
           :class="props.tab === 'search' ? 'bg-[var(--color-accent)] text-white shadow-sm' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]'"
           @click="emit('update:tab', 'search')"
         >
@@ -169,13 +173,14 @@ async function copyMarkdownExport(): Promise<void> {
         </button>
 
         <button
+          v-if="!props.hideGraphTab"
           type="button"
           data-testid="drawer-tab-graph"
-          class="flex shrink-0 items-center gap-1 rounded px-2.5 py-1 transition"
+          class="drawer-tab-btn flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 transition"
           :class="props.tab === 'graph' ? 'bg-[var(--color-accent)] text-white shadow-sm' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]'"
           @click="emit('update:tab', 'graph')"
         >
-          <Network aria-hidden="true" class="h-3 w-3" />
+          <Network aria-hidden="true" class="h-3.5 w-3.5" />
           <span>{{ t('reader.graph') }}</span>
         </button>
       </div>
@@ -183,10 +188,11 @@ async function copyMarkdownExport(): Promise<void> {
       <button
         v-if="props.showClose"
         type="button"
-        class="rounded p-1 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]"
+        :aria-label="t('reader.graphClose')"
+        class="drawer-close-btn flex shrink-0 items-center justify-center rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]"
         @click="emit('close')"
       >
-        <X aria-hidden="true" class="h-3 w-3" />
+        <X aria-hidden="true" class="h-4 w-4" />
       </button>
     </div>
 
@@ -196,7 +202,7 @@ async function copyMarkdownExport(): Promise<void> {
         <li v-for="item in props.toc" :key="item.label + String(item.target)">
           <button
             type="button"
-            class="w-full rounded px-2 py-1.5 text-left text-sm leading-snug text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)] transition"
+            class="drawer-toc-item w-full rounded-lg px-2.5 py-2 text-left text-sm leading-snug text-[var(--color-text-secondary)] transition hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]"
             @click="emit('jumpToc', item.target)"
           >
             {{ item.label }}
@@ -384,7 +390,43 @@ async function copyMarkdownExport(): Promise<void> {
       <CharacterGraphPanel
         :book-id="props.bookId ?? ''"
         :current-chapter-index="props.currentChapterIndex ?? 0"
+        :format="props.bookFormat"
       />
     </div>
   </div>
 </template>
+
+<style scoped>
+.drawer-tab-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.drawer-tab-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.drawer-close-btn {
+  width: 32px;
+  height: 32px;
+}
+
+@media (pointer: coarse) {
+  .drawer-tab-btn {
+    min-height: 40px;
+    padding-left: 12px;
+    padding-right: 12px;
+  }
+
+  .drawer-toc-item {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+
+  .drawer-close-btn {
+    width: 44px;
+    height: 44px;
+  }
+}
+</style>

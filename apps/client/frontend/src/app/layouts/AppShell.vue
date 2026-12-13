@@ -2,6 +2,7 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink, RouterView } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { BookMarked, Compass, Settings as SettingsIcon } from 'lucide-vue-next'
 import WindowControls from '../components/WindowControls.vue'
 import AuthModal from '@/features/auth/components/AuthModal.vue'
 import { useAuthModal } from '@/features/auth/useAuthModal'
@@ -108,39 +109,43 @@ function handleHeaderDblClick(event: MouseEvent): void {
 <template>
   <div class="flex h-full flex-col bg-[var(--color-surface)] text-[var(--color-text-primary)]">
     <header
-      class="flex h-11 shrink-0 select-none items-center justify-between border-b border-[var(--color-border-subtle)] bg-[var(--color-surface)] text-[var(--color-text-primary)]"
+      class="flex min-h-12 shrink-0 select-none items-center justify-between border-b border-[var(--color-border-subtle)] bg-[var(--color-surface)] text-[var(--color-text-primary)]"
       style="--wails-draggable: drag; padding-top: env(safe-area-inset-top, 0px);"
       @dblclick="handleHeaderDblClick"
     >
       <div
-        class="flex h-full items-center gap-6"
-        :class="platform.window?.isMacTrafficLights ? 'pl-20' : 'pl-6'"
+        class="flex h-full items-center gap-4 sm:gap-6"
+        :class="platform.window?.isMacTrafficLights ? 'pl-20' : 'pl-4 sm:pl-6'"
       >
         <div class="flex items-center gap-2.5">
-          <img src="/appicon.png" alt="HPF Reader" class="h-5 w-5 rounded-md shadow-sm select-none pointer-events-none" />
+          <img src="/appicon.png" alt="HPF Reader" class="pointer-events-none h-5 w-5 select-none rounded-md shadow-sm" />
           <span class="text-sm font-semibold tracking-wide">{{ t('app.name') }}</span>
         </div>
-        <nav class="flex gap-2 text-sm" style="--wails-draggable: no-drag">
+        <!-- 宽屏顶部主导航；窄屏/手机自动切换到底部 TabBar -->
+        <nav class="hidden items-center gap-1.5 text-sm sm:flex" style="--wails-draggable: no-drag">
           <RouterLink
             to="/"
-            class="hpf-press hpf-focus rounded px-2.5 py-1 text-[var(--color-text-secondary)] transition-colors hover:text-[var(--color-text-primary)]"
+            class="hpf-press hpf-focus inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1 text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-sunken)]/60 hover:text-[var(--color-text-primary)]"
             active-class="!text-[var(--color-text-primary)] font-medium bg-[var(--color-surface-sunken)]"
           >
-            {{ t('app.library') }}
+            <BookMarked aria-hidden="true" class="h-4 w-4" />
+            <span>{{ t('app.library') }}</span>
           </RouterLink>
           <RouterLink
             to="/discover"
-            class="hpf-press hpf-focus rounded px-2.5 py-1 text-[var(--color-text-secondary)] transition-colors hover:text-[var(--color-text-primary)]"
+            class="hpf-press hpf-focus inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1 text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-sunken)]/60 hover:text-[var(--color-text-primary)]"
             active-class="!text-[var(--color-text-primary)] font-medium bg-[var(--color-surface-sunken)]"
           >
-            {{ t('app.discover') }}
+            <Compass aria-hidden="true" class="h-4 w-4" />
+            <span>{{ t('app.discover') }}</span>
           </RouterLink>
           <RouterLink
             to="/settings"
-            class="hpf-press hpf-focus rounded px-2.5 py-1 text-[var(--color-text-secondary)] transition-colors hover:text-[var(--color-text-primary)]"
+            class="hpf-press hpf-focus inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1 text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-sunken)]/60 hover:text-[var(--color-text-primary)]"
             active-class="!text-[var(--color-text-primary)] font-medium bg-[var(--color-surface-sunken)]"
           >
-            {{ t('app.settings') }}
+            <SettingsIcon aria-hidden="true" class="h-4 w-4" />
+            <span>{{ t('app.settings') }}</span>
           </RouterLink>
         </nav>
       </div>
@@ -149,11 +154,11 @@ function handleHeaderDblClick(event: MouseEvent): void {
       <div class="h-full min-w-4 flex-1" />
 
       <!-- 用户状态 / 登录按钮 -->
-      <div class="flex items-center gap-3 pr-2" style="--wails-draggable: no-drag">
+      <div class="flex items-center gap-2 pr-2 sm:gap-3" style="--wails-draggable: no-drag">
         <!-- 同步状态胶囊：phase 文案走 i18n sync.*，pending 数是待推送 op 数 -->
         <button
           type="button"
-          class="flex items-center gap-1.5 rounded-full border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] px-2.5 py-0.5 text-xs text-[var(--color-text-secondary)] transition disabled:cursor-default disabled:opacity-60"
+          class="flex min-h-[30px] items-center gap-1.5 rounded-full border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] px-2.5 py-0.5 text-xs text-[var(--color-text-secondary)] transition disabled:cursor-default disabled:opacity-60"
           :class="
             auth.isAuthenticated
               ? 'hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]'
@@ -169,22 +174,23 @@ function handleHeaderDblClick(event: MouseEvent): void {
             · {{ sync.state.value.pendingCount }}
           </span>
         </button>
-        <span v-if="syncJustSucceeded" class="text-xs text-success-fg">{{ t('settings.serverSynced') }}</span>
+        <span v-if="syncJustSucceeded" class="hidden text-xs text-success-fg sm:inline">{{ t('settings.serverSynced') }}</span>
         <button
           v-if="!auth.isAuthenticated"
           type="button"
           data-testid="header-login"
-          class="rounded-lg bg-[var(--color-accent)] px-3 py-1 text-xs font-semibold text-white shadow-sm hover:opacity-90 transition"
+          class="rounded-lg bg-[var(--color-accent)] px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:opacity-90"
           @click="authModal.open()"
         >
           {{ auth.sessionExpired ? t('settings.syncRelogin') : t('auth.login') }}
         </button>
         <div
           v-else
-          class="flex items-center gap-1.5 rounded-full border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] px-2.5 py-0.5 text-xs text-[var(--color-text-secondary)]"
+          class="flex min-h-[30px] items-center gap-1.5 rounded-full border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] px-2.5 py-0.5 text-xs text-[var(--color-text-secondary)]"
+          :title="auth.email ?? ''"
         >
-          <span class="h-2 w-2 rounded-full bg-success" />
-          <span class="max-w-[12ch] truncate">{{ auth.email }}</span>
+          <span class="h-2 w-2 shrink-0 rounded-full bg-success" />
+          <span class="hidden max-w-[14ch] truncate sm:inline">{{ auth.email }}</span>
         </div>
       </div>
 
@@ -193,13 +199,41 @@ function handleHeaderDblClick(event: MouseEvent): void {
     </header>
 
     <main class="min-h-0 flex-1 overflow-auto">
-      <!--
-        ★ 这里刻意**不做**路由过渡。两个静态流内的页面同时存在时会上下叠一格
-        （旧页还在离场、新页已经入场），看起来是"整页跳一下"，
-        比直接切换更难看。页面入场交给各自的 `.hpf-rise-in`（错峰淡入）。
-      -->
       <RouterView />
     </main>
+
+    <!-- 窄屏 / 触屏底部主导航 TabBar -->
+    <nav
+      data-testid="mobile-tabbar"
+      aria-label="Primary navigation"
+      class="grid shrink-0 grid-cols-3 border-t border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] sm:hidden"
+      style="padding-bottom: env(safe-area-inset-bottom, 0px);"
+    >
+      <RouterLink
+        to="/"
+        class="hpf-press flex min-h-[54px] flex-col items-center justify-center gap-1 text-[11px] font-medium text-[var(--color-text-secondary)] transition-colors"
+        active-class="!text-[var(--color-accent)]"
+      >
+        <BookMarked aria-hidden="true" class="h-5 w-5" />
+        <span>{{ t('app.library') }}</span>
+      </RouterLink>
+      <RouterLink
+        to="/discover"
+        class="hpf-press flex min-h-[54px] flex-col items-center justify-center gap-1 text-[11px] font-medium text-[var(--color-text-secondary)] transition-colors"
+        active-class="!text-[var(--color-accent)]"
+      >
+        <Compass aria-hidden="true" class="h-5 w-5" />
+        <span>{{ t('app.discover') }}</span>
+      </RouterLink>
+      <RouterLink
+        to="/settings"
+        class="hpf-press flex min-h-[54px] flex-col items-center justify-center gap-1 text-[11px] font-medium text-[var(--color-text-secondary)] transition-colors"
+        active-class="!text-[var(--color-accent)]"
+      >
+        <SettingsIcon aria-hidden="true" class="h-5 w-5" />
+        <span>{{ t('app.settings') }}</span>
+      </RouterLink>
+    </nav>
 
     <!-- 登录 / 注册弹窗 -->
     <AuthModal

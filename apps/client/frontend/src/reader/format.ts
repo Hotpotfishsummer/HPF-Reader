@@ -25,6 +25,30 @@ export const BOOK_MIME: Readonly<Record<string, string>> = {
   txt: 'text/plain',
 }
 
+/** 服务端可直接抽取正文文本、支持整书翻译与人物关系图谱等后台 AI 任务的格式。 */
+export const BACKGROUND_AI_FORMATS: ReadonlySet<string> = new Set([
+  'epub',
+  'txt',
+  'mobi',
+  'azw3',
+  'fb2',
+  'html',
+  'md',
+])
+
+/**
+ * 判断某本书的格式是否支持服务端后台 AI 任务（整书翻译、双语对照、人物关系图谱等）。
+ *
+ * - PDF 因可能包含扫描图片型页面，明确不支持；
+ * - CBZ 为纯图片漫画归档，不含正文文本，不支持；
+ * - format 为空时视为未指定（不提前拦截，交由服务端裁决）。
+ */
+export function supportsBackgroundAI(format?: string): boolean {
+  const f = (format ?? '').trim().toLowerCase().replace(/^\./, '')
+  if (f === '') return true
+  return BACKGROUND_AI_FORMATS.has(f)
+}
+
 /** 取格式对应 MIME；未知格式返回 octet-stream（绝不返回空，避免 Content-Type 悬挂）。 */
 export function bookMime(format: string): string {
   return BOOK_MIME[format.toLowerCase()] ?? 'application/octet-stream'

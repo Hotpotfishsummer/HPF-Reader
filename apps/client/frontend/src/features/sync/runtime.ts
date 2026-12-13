@@ -3,8 +3,8 @@ import { createAuthApi } from '../../api/endpoints'
 // ★ 必须 import 纯逻辑模块（stores/serverUrl），不能 import stores/server.ts ——
 //   后者会拖入 pinia，Node 集成测试会 ERR_MODULE_NOT_FOUND。
 import { readServerUrl, writeServerUrl, onServerUrlChanged } from '../../stores/serverUrl'
-import { AuthSession, SESSION_STORAGE_KEY, type StoredSession } from './session'
-import { createBrowserStorage, readJson, type SyncStorage } from './storage'
+import { AuthSession } from './session'
+import { createBrowserStorage, type SyncStorage } from './storage'
 import { createSyncEngine, SyncEngine } from './engine'
 import type { SyncEngineConfig, SyncEngineDeps } from './types'
 
@@ -53,39 +53,28 @@ export function createSyncRuntime(options: SyncRuntimeOptions = {}): SyncRuntime
     baseUrl,
     ...(options.onExchange === undefined ? {} : { onExchange: options.onExchange }),
     ...(options.fetchImpl === undefined ? {} : { fetchImpl: options.fetchImpl }),
-    getAccessToken: () => session?.accessToken ?? null,
+    getAccessToken: () => {
+      if (session === null) return null
+      session.syncFromStorage()
+      return session.accessToken
+    },
     /**
-     * ★ 401 兜底：任何走 `getApi()` 的调用（书库列表 / 上传 / 下载）都能自动换新令牌。
+     * ★ 401 兜底：任何走 `getApi()` 的调用（书库列表 / 上传 / 下载 / 图谱）都能自动换新令牌。
      *
-     * 以前这个能力只存在于同步引擎的 `#withAuthRetry` 里，而书库是直接调 `getApi()` 的，
-     * 于是 access token 一过期，进书库第一眼就是 `invalid or expired token`，
-     * 非要点一次「刷新云端」才好 —— 那一次点击只是碰巧赶上了别处的刷新。
+     * 跨窗口互斥锁与 storage 对齐已收敛在 `AuthSession.refresh()` 内部，这里直接调用
+     * 原地刷新，避免外层再套同名 Web Lock 死锁或替换局部变量造成引用分裂。
      *
      * 返回 null 表示刷不出来（没有 refresh token / 服务端吊销）：调用方按原样抛 401，
      * 由上层引导重新登录，不在这里假装成功。
      */
     refreshAccessToken: async () => {
       if (session === null) return null
-      const doRefresh = async (): Promise<string | null> => {
-        if (session === null) return null
-        const prevAccess = session.accessToken
-        const latest = readJson<StoredSession | null>(storage, SESSION_STORAGE_KEY, null)
-        if (latest && latest.accessToken && latest.accessToken !== prevAccess) {
-          // 另一窗口刚完成了令牌轮换：直接复用最新凭据，避免重放旧 refreshToken 导致整个会话被吊销。
-          session = AuthSession.load(storage, createAuthApi(client), options.deviceId ?? null)
-          return session.accessToken
-        }
-        try {
-          const tokens = await session.refresh()
-          return tokens.accessToken
-        } catch {
-          return null
-        }
+      try {
+        const tokens = await session.refresh()
+        return tokens.accessToken
+      } catch {
+        return null
       }
-      if (typeof navigator !== 'undefined' && navigator.locks?.request) {
-        return await navigator.locks.request('hpf-auth-refresh', doRefresh)
-      }
-      return await doRefresh()
     },
   })
   session = AuthSession.load(storage, createAuthApi(client), options.deviceId ?? null)

@@ -8,7 +8,7 @@ import { contentId, rememberLocalFile } from '@/reader/bookSession'
 import { progressSnapshot } from '@/reader/progressStore'
 import BookCard from './components/BookCard.vue'
 import CloudSyncPanel from './components/CloudSyncPanel.vue'
-import { CloudUpload } from 'lucide-vue-next'
+import { BookOpen, CloudUpload, Search, X } from 'lucide-vue-next'
 import { hasCloudFile, normalizeContentHash, useLibraryStore } from './stores/libraryStore'
 import { useAuthStore } from '@/stores/auth'
 import { openAuthModal } from '@/features/auth/useAuthModal'
@@ -33,6 +33,30 @@ const localError = ref<string | null>(null)
 const localProgress = ref<Record<string, number>>({})
 /** 批量上传进行中（禁用按钮，防重复点击）。 */
 const bulkUploading = ref(false)
+/** 书库搜索词与来源视角（全部 / 本地 / 云端）。 */
+const searchQuery = ref('')
+const libraryTab = ref<'all' | 'local' | 'cloud'>('all')
+
+const filteredLocalBooks = computed<BookRecord[]>(() => {
+  const q = searchQuery.value.trim().toLowerCase()
+  if (!q) return library.displayBooks
+  return library.displayBooks.filter(
+    (b) =>
+      b.title.toLowerCase().includes(q) ||
+      (b.author ?? '').toLowerCase().includes(q),
+  )
+})
+
+/** 最近在读的一本书（阅读进度在 1%..99% 优先，否则取任意 > 0% 的第一本）。 */
+const continueReadingBook = computed<BookRecord | null>(() => {
+  const withProgress = library.displayBooks.filter((b) => (localProgress.value[b.id] ?? 0) > 0)
+  if (withProgress.length === 0) return null
+  const inProgress = withProgress.find((b) => {
+    const p = localProgress.value[b.id] ?? 0
+    return p > 0 && p < 100
+  })
+  return inProgress ?? withProgress[0] ?? null
+})
 
 /**
  * ★ 批量上传的实时文案（按钮上直接显示"传到第几本 + 百分之多少"）。
@@ -299,23 +323,124 @@ const notice = computed(() => library.error ?? localError.value)
     <CloudSyncPanel />
 
     <!--
-      ★ 云端同步说明 + 登录入口。
-      未登录时**不隐藏**云端功能，只提示需要登录（入口可见才可能被使用）。
+      ★ 云端同步说明 + 登录入口：仅未登录时展示，已登录后隐藏以释放首屏空间。
     -->
     <div
+      v-if="!auth.isAuthenticated"
       data-testid="cloud-entry-hint"
-      class="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] px-4 py-3 text-sm text-[var(--color-text-secondary)]"
+      class="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] px-4 py-3 text-sm text-[var(--color-text-secondary)]"
     >
       <span>{{ t('library.cloudEntryHint') }}</span>
       <button
-        v-if="!auth.isAuthenticated"
         data-testid="cloud-entry-login"
         type="button"
-        class="rounded-md border border-[var(--color-border-subtle)] px-3 py-1 text-xs font-medium text-[var(--color-accent)] hover:bg-[var(--color-surface-sunken)]"
+        class="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-xs font-medium text-[var(--color-accent)] hover:bg-[var(--color-surface-sunken)]"
         @click="openAuthModal"
       >
         {{ t('auth.login') }}
       </button>
+    </div>
+
+    <!-- 继续阅读快捷横条（有在读书籍且未在搜索时显示） -->
+    <div
+      v-if="continueReadingBook && !searchQuery.trim() && libraryTab !== 'cloud'"
+      data-testid="continue-reading-banner"
+      class="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] px-4 py-3 shadow-xs"
+    >
+      <div class="flex min-w-0 flex-1 items-center gap-3">
+        <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-[var(--color-accent)]/12 text-[var(--color-accent)]">
+          <BookOpen aria-hidden="true" class="h-5 w-5" />
+        </div>
+        <div class="min-w-0 flex-1">
+          <p class="text-[11px] font-medium text-[var(--color-text-tertiary)]">
+            {{ t('library.continueReading') }}
+          </p>
+          <p class="truncate text-sm font-semibold text-[var(--color-text-primary)]">
+            {{ continueReadingBook.title }}
+          </p>
+          <div class="mt-1 flex items-center gap-2">
+            <div class="h-1.5 max-w-[180px] flex-1 overflow-hidden rounded-full bg-[var(--color-surface-sunken)]">
+              <div
+                class="h-full w-full origin-left rounded-full bg-[var(--color-accent)]"
+                :style="{ transform: `scaleX(${Math.min(100, Math.max(0, readingProgress(continueReadingBook))) / 100})` }"
+              />
+            </div>
+            <span class="text-xs font-medium tabular-nums text-[var(--color-text-secondary)]">
+              {{ t('library.progress', { n: readingProgress(continueReadingBook) }) }}
+            </span>
+          </div>
+        </div>
+      </div>
+      <RouterLink
+        :to="`/reader/${continueReadingBook.id}`"
+        class="hpf-press hpf-focus inline-flex min-h-[38px] shrink-0 items-center rounded-lg bg-[var(--color-accent)] px-4 text-xs font-medium text-[var(--color-accent-contrast)] transition hover:opacity-90"
+      >
+        {{ t('library.continueReading') }}
+      </RouterLink>
+    </div>
+
+    <!-- 视角切换（全部 / 本地 / 云端）+ 书库搜索框 -->
+    <div
+      v-if="library.displayBooks.length > 0 || library.cloudBooks.length > 0"
+      class="mb-4 flex flex-wrap items-center justify-between gap-2.5"
+    >
+      <div class="inline-flex rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-sunken)] p-0.5 text-xs">
+        <button
+          type="button"
+          :class="[
+            'rounded-md px-3 py-1.5 font-medium transition',
+            libraryTab === 'all'
+              ? 'bg-[var(--color-surface-raised)] text-[var(--color-text-primary)] shadow-sm'
+              : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]',
+          ]"
+          @click="libraryTab = 'all'"
+        >
+          {{ t('library.tabAll') }}
+        </button>
+        <button
+          type="button"
+          :class="[
+            'rounded-md px-3 py-1.5 font-medium transition',
+            libraryTab === 'local'
+              ? 'bg-[var(--color-surface-raised)] text-[var(--color-text-primary)] shadow-sm'
+              : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]',
+          ]"
+          @click="libraryTab = 'local'"
+        >
+          {{ t('library.tabLocal') }} ({{ library.displayBooks.length }})
+        </button>
+        <button
+          type="button"
+          :class="[
+            'rounded-md px-3 py-1.5 font-medium transition',
+            libraryTab === 'cloud'
+              ? 'bg-[var(--color-surface-raised)] text-[var(--color-text-primary)] shadow-sm'
+              : 'text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]',
+          ]"
+          @click="libraryTab = 'cloud'"
+        >
+          {{ t('library.tabCloud') }}<span v-if="auth.isAuthenticated"> ({{ library.cloudCount }})</span>
+        </button>
+      </div>
+
+      <div class="flex w-full items-center gap-1.5 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] px-3 py-1.5 text-xs transition focus-within:border-[var(--color-accent)] sm:w-60">
+        <Search aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-[var(--color-text-tertiary)]" />
+        <input
+          v-model="searchQuery"
+          type="text"
+          data-testid="library-search-input"
+          :placeholder="t('library.searchPlaceholder')"
+          class="min-w-0 flex-1 bg-transparent text-xs text-[var(--color-text-primary)] placeholder:text-[var(--color-text-tertiary)] focus:outline-none"
+        >
+        <button
+          v-if="searchQuery"
+          type="button"
+          class="text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]"
+          @click="searchQuery = ''"
+        >
+          <X aria-hidden="true" class="h-3.5 w-3.5" />
+        </button>
+      </div>
     </div>
 
     <!-- 隐藏的原生文件选择器：所有平台都能用，不依赖 Wails 桥 -->
@@ -344,64 +469,72 @@ const notice = computed(() => library.error ?? localError.value)
       {{ t('library.noBackend') }}
     </p>
 
-    <!-- 空态：无后端时这里仍然是"可用的空书库"，不是错误页 -->
-    <div
-      v-if="library.displayBooks.length === 0"
-      data-testid="library-empty"
-      class="hpf-rise-in flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] px-5 py-12 text-center sm:py-16"
-      :class="dragActive ? 'border-[var(--color-accent)] ring-2 ring-[var(--color-accent)]' : ''"
-    >
-      <p class="text-base font-medium">{{ t('library.empty') }}</p>
-      <p class="mt-2 max-w-sm text-sm text-[var(--color-text-secondary)]">
-        {{ t('library.emptyHint') }}
-      </p>
-      <p class="mt-1 text-xs text-[var(--color-text-secondary)]">{{ t('library.dropHint') }}</p>
-      <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
-        <button
-          type="button"
-          class="rounded-lg bg-[var(--color-accent)] px-4 py-2 text-sm font-medium text-[var(--color-accent-contrast)]"
-          @click="pickLocalFile"
-        >
-          {{ t('library.localOpen') }}
-        </button>
-        <RouterLink
-          to="/reader/sample"
-          class="rounded-lg border border-[var(--color-border-subtle)] px-4 py-2 text-sm"
-        >
-          {{ t('library.openSample') }}
-        </RouterLink>
+    <!-- 本地书库区块 -->
+    <template v-if="libraryTab !== 'cloud'">
+      <!-- 空态：无后端时这里仍然是"可用的空书库"，不是错误页 -->
+      <div
+        v-if="library.displayBooks.length === 0"
+        data-testid="library-empty"
+        class="hpf-rise-in flex flex-col items-center justify-center rounded-xl border border-dashed border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] px-5 py-12 text-center sm:py-16"
+        :class="dragActive ? 'border-[var(--color-accent)] ring-2 ring-[var(--color-accent)]' : ''"
+      >
+        <p class="text-base font-medium">{{ t('library.empty') }}</p>
+        <p class="mt-2 max-w-sm text-sm text-[var(--color-text-secondary)]">
+          {{ t('library.emptyHint') }}
+        </p>
+        <p class="mt-1 text-xs text-[var(--color-text-secondary)]">{{ t('library.dropHint') }}</p>
+        <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
+          <button
+            type="button"
+            class="rounded-lg bg-[var(--color-accent)] px-4 py-2 text-sm font-medium text-[var(--color-accent-contrast)]"
+            @click="pickLocalFile"
+          >
+            {{ t('library.localOpen') }}
+          </button>
+          <RouterLink
+            to="/reader/sample"
+            class="rounded-lg border border-[var(--color-border-subtle)] px-4 py-2 text-sm"
+          >
+            {{ t('library.openSample') }}
+          </RouterLink>
+        </div>
       </div>
-    </div>
 
-    <!-- 书库网格：窄屏 2 列，宽屏最多 5 列 -->
-    <div v-else class="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
-      <!--
-        ★ 入场错峰：每张卡按索引给一个 `--stagger`，用 CSS 变量算 animation-delay。
-          用 CSS 变量而不是给每张卡写死 delay —— 列表长度是动态的，
-          写死的话新导入的书会"没有动画"或者"延迟好几秒才出现"。
-          错峰上限 12 档：再多就不是错峰，是一片糊。
-      -->
-      <BookCard
-        v-for="(book, index) in library.displayBooks"
-        :key="book.id"
-        class="hpf-rise-in"
-        :style="{ '--stagger': String(Math.min(index, 12)) }"
-        :book="book"
-        :progress="readingProgress(book)"
-        :can-upload="true"
-        :need-login="!auth.isAuthenticated"
-        :in-cloud="localBookInCloud(book)"
-        :uploading="library.uploadingId === book.id"
-        :upload-percent="uploadPercentOf(book.id)"
-        :removable="library.books.some((b) => b.id === book.id)"
-        :session-only="!library.books.some((b) => b.id === book.id)"
-        @remove="library.removeBook(book.id)"
-        @upload="handleUpload(book)"
-      />
-    </div>
+      <p
+        v-else-if="filteredLocalBooks.length === 0"
+        class="rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] px-4 py-10 text-center text-sm text-[var(--color-text-tertiary)]"
+      >
+        {{ t('library.searchEmpty') }}
+      </p>
+
+      <!-- 书库网格：窄屏 2 列，宽屏最多 5 列 -->
+      <div v-else class="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
+        <BookCard
+          v-for="(book, index) in filteredLocalBooks"
+          :key="book.id"
+          class="hpf-rise-in"
+          :style="{ '--stagger': String(Math.min(index, 12)) }"
+          :book="book"
+          :progress="readingProgress(book)"
+          :can-upload="true"
+          :need-login="!auth.isAuthenticated"
+          :in-cloud="localBookInCloud(book)"
+          :uploading="library.uploadingId === book.id"
+          :upload-percent="uploadPercentOf(book.id)"
+          :removable="library.books.some((b) => b.id === book.id)"
+          :session-only="!library.books.some((b) => b.id === book.id)"
+          @remove="library.removeBook(book.id)"
+          @upload="handleUpload(book)"
+        />
+      </div>
+    </template>
 
     <!-- ===== 云端书库（书籍文件同步，task-5）===== -->
-    <section data-testid="cloud-library" class="mt-10 border-t border-[var(--color-border-subtle)] pt-6">
+    <section
+      v-if="libraryTab !== 'local'"
+      data-testid="cloud-library"
+      :class="libraryTab === 'all' ? 'mt-10 border-t border-[var(--color-border-subtle)] pt-6' : 'mt-2'"
+    >
       <div class="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0">
           <h2 class="text-base font-semibold">{{ t('library.cloudTitle') }}</h2>
