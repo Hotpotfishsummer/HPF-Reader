@@ -78,6 +78,11 @@ export interface ImportBookBytesInput {
   bytes: Uint8Array
 }
 
+export interface WatchFolderConfig {
+  enabled: boolean
+  path: string
+}
+
 /** 书库能力。 */
 export interface LibraryCapability {
   listBooks(): Promise<BookRecord[]>
@@ -94,6 +99,11 @@ export interface LibraryCapability {
   importBookBytes(input: ImportBookBytesInput): Promise<BookRecord>
   /** 订阅书库变更；返回取消订阅函数。 */
   onChanged(listener: (bookId: string | null) => void): () => void
+  /** 桌面端本地监听文件夹（Watch Folder）能力，仅桌面平台提供。 */
+  getWatchFolder?(): Promise<WatchFolderConfig>
+  setWatchFolder?(path: string, enabled: boolean): Promise<WatchFolderConfig>
+  selectWatchFolder?(): Promise<string>
+  scanWatchFolderNow?(): Promise<number>
 }
 
 /** 同步能力：M1 只有本地骨架，真相区在 Go 侧（见 ADR-002 §4）。 */
@@ -127,8 +137,8 @@ export interface WindowCapability {
   isFullscreen?(): Promise<boolean>
   /** 订阅全屏状态变更，返回取消订阅函数 */
   onFullscreenChanged?(listener: (isFs: boolean) => void): () => void
-  /** 在独立窗口中打开人物关系图谱 */
-  openGraphWindow?(bookId: string, maxChapter: number): Promise<void>
+  /** 在独立窗口中打开人物关系图谱（maxProgress 为 0..1 全书进度） */
+  openGraphWindow?(bookId: string, maxProgress: number): Promise<void>
 }
 
 /** 内部独立浏览器能力。 */

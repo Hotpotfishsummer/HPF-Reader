@@ -1040,6 +1040,11 @@ func (w *Worker) finalizeEntities(ctx context.Context, job store.AIJob, opts ent
 		return fmt.Errorf("list chunks: %w", err)
 	}
 
+	// ---- 0. 预计算全书正文字符进度表（完全解耦目录结构）----
+	// 按 chunk 顺序累计全书 rune 偏移量，把每个 (chapterIndex, paraIndex, charStart)
+	// 精确映射到 [0.0, 1.0] 全书阅读进度。即便目录残缺或整书合并成 1 章，进度仍连续准确。
+	progressIndex := buildBookProgressIndex(chunks)
+
 	// ---- 1. 汇总全部 mention 与章内 same_as 共指线索 ----
 	var all []store.Mention
 	var allSameAs [][]string
@@ -1050,6 +1055,13 @@ func (w *Worker) finalizeEntities(ctx context.Context, job store.AIJob, opts ent
 		cm := parseChapterMentions(*c.OutputText, c, func(msg string, args ...any) {
 			log.Warn(msg, args...)
 		})
+		for i := range cm.mentions {
+			cm.mentions[i].BookProgress = progressIndex.mentionProgress(
+				cm.mentions[i].ChapterIndex,
+				cm.mentions[i].ParaIndex,
+				cm.mentions[i].CharStart,
+			)
+		}
 		all = append(all, cm.mentions...)
 		allSameAs = append(allSameAs, cm.sameAs...)
 	}
@@ -1112,6 +1124,74 @@ func (w *Worker) finalizeEntities(ctx context.Context, job store.AIJob, opts ent
 		return fmt.Errorf("replace mentions: %w", err)
 	}
 	return nil
+}
+
+// bookProgressIndex 把 (chapterIndex, paraIndex, charStart) 映射到全书 [0, 1] 进度。
+// 按全书正文总 rune 数线性归一化，不依赖书籍 TOC/目录完整性。
+type bookProgressIndex struct {
+	totalRunes   int
+	chapterStart map[int]int
+	paraStarts   map[int][]int
+}
+
+func buildBookProgressIndex(chunks []store.TranslationChunk) bookProgressIndex {
+	idx := bookProgressIndex{
+		chapterStart: make(map[int]int, len(chunks)),
+		paraStarts:   make(map[int][]int, len(chunks)),
+	}
+	// 复制后按 ChapterIndex / ChunkIndex 排序，确保累计偏移与阅读顺序一致。
+	ordered := make([]store.TranslationChunk, len(chunks))
+	copy(ordered, chunks)
+	for i := 1; i < len(ordered); i++ {
+		for j := i; j > 0; j-- {
+			a, b := ordered[j-1], ordered[j]
+			if b.ChapterIndex < a.ChapterIndex ||
+				(b.ChapterIndex == a.ChapterIndex && b.ChunkIndex < a.ChunkIndex) {
+				ordered[j-1], ordered[j] = b, a
+			} else {
+				break
+			}
+		}
+	}
+
+	offset := 0
+	for _, c := range ordered {
+		idx.chapterStart[c.ChapterIndex] = offset
+		paras := splitParagraphs(c.SourceText)
+		starts := make([]int, len(paras))
+		for pi, p := range paras {
+			starts[pi] = offset
+			offset += len([]rune(p))
+		}
+		idx.paraStarts[c.ChapterIndex] = starts
+	}
+	idx.totalRunes = offset
+	return idx
+}
+
+func (idx bookProgressIndex) mentionProgress(chapterIndex, paraIndex, charStart int) float64 {
+	if idx.totalRunes <= 0 {
+		return 0
+	}
+	pos := idx.chapterStart[chapterIndex]
+	if starts, ok := idx.paraStarts[chapterIndex]; ok && paraIndex >= 0 && paraIndex < len(starts) {
+		pos = starts[paraIndex]
+	}
+	if charStart > 0 {
+		pos += charStart
+	}
+	p := float64(pos) / float64(idx.totalRunes)
+	if p < 0 {
+		return 0
+	}
+	if p > 1 {
+		return 1
+	}
+	return p
+}
+
+func (idx bookProgressIndex) chapterProgress(chapterIndex int) float64 {
+	return idx.mentionProgress(chapterIndex, 0, 0)
 }
 
 // countMergedGroups 统计「自动聚类把多个写法合成一组」的组数。

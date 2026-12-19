@@ -7,6 +7,9 @@ import { DEFAULT_NEXT_KEYS, DEFAULT_PREV_KEYS } from '@/reader/pageTurnInput'
 export type UiTheme = 'light' | 'dark' | 'system'
 export type ReaderTheme = 'light' | 'sepia' | 'dark' | 'ink'
 export type PageTurnAnimation = 'none' | 'slide' | 'fade' | 'curl' | 'eink'
+export type ReadingFlow = 'paginated' | 'scrolled'
+export type ColumnMode = 'auto' | 'single' | 'double'
+export type ReadingDirection = 'auto' | 'ltr' | 'rtl'
 
 /**
  * 鼠标翻页模式。
@@ -66,9 +69,14 @@ export const useSettingsStore = defineStore(
     const textIndent = ref(false)
     const einkMode = ref(false)
     const pageTurnAnimation = ref<PageTurnAnimation>('slide')
+    const readingFlow = ref<ReadingFlow>('paginated')
+    const columnMode = ref<ColumnMode>('auto')
+    const readingDirection = ref<ReadingDirection>('auto')
     const locale = ref<AppLocale>('zh-CN')
     /** 顶部状态栏是否常驻（pin）。默认 false = 自动收起（见 ReaderView 的栏显隐逻辑）。 */
     const statusBarPinned = ref(false)
+    /** 导入新书（对话框 / 拖拽 / 监听文件夹）后是否静默自动上传到云端。 */
+    const autoUploadOnImport = ref(false)
 
     // ---- 翻页输入（键盘 / 鼠标）----
     /** 键盘翻页开关。默认开：键盘翻页是阅读器最基本的可用性。 */
@@ -116,6 +124,9 @@ export const useSettingsStore = defineStore(
     /** 顶部状态栏"常驻 ↔ 自动隐藏"的唯一开关（ReaderView 的 pin 按钮调用）。 */
     function setStatusBarPinned(next: boolean): void {
       statusBarPinned.value = next
+    }
+    function setAutoUploadOnImport(next: boolean): void {
+      autoUploadOnImport.value = next
     }
 
     // ---------------------------------------------------------- 翻页输入
@@ -192,8 +203,12 @@ export const useSettingsStore = defineStore(
       textIndent,
       einkMode,
       pageTurnAnimation,
+      readingFlow,
+      columnMode,
+      readingDirection,
       locale,
       statusBarPinned,
+      autoUploadOnImport,
       keyboardPageTurn,
       nextKeys,
       prevKeys,
@@ -206,6 +221,7 @@ export const useSettingsStore = defineStore(
       setPageTurnAnimation,
       setLocale,
       setStatusBarPinned,
+      setAutoUploadOnImport,
       setKeyboardPageTurn,
       setMousePageTurn,
       addNextKey,
@@ -218,7 +234,7 @@ export const useSettingsStore = defineStore(
   {
     persist: {
       key: 'hpf.settings.v1',
-      pick: ['theme', 'readerTheme', 'fontSize', 'lineHeight', 'marginInline', 'fontFamily', 'textIndent', 'einkMode', 'pageTurnAnimation', 'locale', 'statusBarPinned', 'keyboardPageTurn', 'nextKeys', 'prevKeys', 'mousePageTurn'],
+      pick: ['theme', 'readerTheme', 'fontSize', 'lineHeight', 'marginInline', 'fontFamily', 'textIndent', 'einkMode', 'pageTurnAnimation', 'readingFlow', 'columnMode', 'readingDirection', 'locale', 'statusBarPinned', 'autoUploadOnImport', 'keyboardPageTurn', 'nextKeys', 'prevKeys', 'mousePageTurn'],
     },
   },
 )

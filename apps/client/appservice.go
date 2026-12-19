@@ -51,12 +51,18 @@ func (s *AppService) OpenDataDir() error {
 	}
 }
 
-// OpenGraphWindow 打开一个独立的人物关系图谱窗口。
-func (s *AppService) OpenGraphWindow(bookID string, maxChapter int) error {
+// OpenGraphWindow 打开一个独立的人物关系图谱窗口（按全书阅读进度 0..1 防剧透，不依赖目录结构）。
+func (s *AppService) OpenGraphWindow(bookID string, maxProgress float64) error {
 	if s.app == nil || bookID == "" {
 		return nil
 	}
-	targetURL := fmt.Sprintf("/#/graph/%s?maxChapter=%d", url.PathEscape(bookID), maxChapter)
+	if maxProgress < 0 {
+		maxProgress = 0
+	}
+	if maxProgress > 1 {
+		maxProgress = 1
+	}
+	targetURL := fmt.Sprintf("/#/graph/%s?maxProgress=%.4f", url.PathEscape(bookID), maxProgress)
 	if existing, ok := s.app.Window.GetByName("character-graph"); ok && existing != nil {
 		existing.Close()
 	}

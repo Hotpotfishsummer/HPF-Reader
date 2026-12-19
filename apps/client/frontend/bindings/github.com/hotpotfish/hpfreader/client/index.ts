@@ -23,5 +23,6 @@ export {
     LibraryChangedEvent,
     ProxyConfig,
     ProxyTestResult,
-    RelayTransportInfo
+    RelayTransportInfo,
+    WatchFolderConfig
 } from "./models.js";

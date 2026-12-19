@@ -33,11 +33,20 @@ export function GetProgress(id: string): $CancellablePromise<string> {
 }
 
 /**
+ * GetWatchFolder 返回当前监听文件夹配置。
+ */
+export function GetWatchFolder(): $CancellablePromise<$models.WatchFolderConfig> {
+    return $Call.ByID(2880339809).then(($result: any) => {
+        return $$createType0($result);
+    });
+}
+
+/**
  * ImportBook 把一个本地文件导入书库；按内容哈希去重（重复导入返回已有条目）。
  */
 export function ImportBook(path: string): $CancellablePromise<$models.BookSummary> {
     return $Call.ByID(2761313406, path).then(($result: any) => {
-        return $$createType0($result);
+        return $$createType1($result);
     });
 }
 
@@ -49,7 +58,7 @@ export function ImportBook(path: string): $CancellablePromise<$models.BookSummar
  */
 export function ImportBookBytes(payload: $models.ImportBookPayload): $CancellablePromise<$models.BookSummary> {
     return $Call.ByID(1942261093, payload).then(($result: any) => {
-        return $$createType0($result);
+        return $$createType1($result);
     });
 }
 
@@ -58,7 +67,7 @@ export function ImportBookBytes(payload: $models.ImportBookPayload): $Cancellabl
  */
 export function ImportBookWithDialog(): $CancellablePromise<$models.BookSummary> {
     return $Call.ByID(2968186058).then(($result: any) => {
-        return $$createType0($result);
+        return $$createType1($result);
     });
 }
 
@@ -67,7 +76,7 @@ export function ImportBookWithDialog(): $CancellablePromise<$models.BookSummary>
  */
 export function ListBooks(): $CancellablePromise<$models.BookSummary[]> {
     return $Call.ByID(2757075636).then(($result: any) => {
-        return $$createType1($result);
+        return $$createType2($result);
     });
 }
 
@@ -94,6 +103,30 @@ export function SaveProgress(id: string, locator: string): $CancellablePromise<v
     return $Call.ByID(515727124, id, locator);
 }
 
+/**
+ * ScanWatchFolderNow 立即扫描已配置的监听文件夹，返回本次新入库的书籍数。
+ */
+export function ScanWatchFolderNow(): $CancellablePromise<number> {
+    return $Call.ByID(810696626);
+}
+
+/**
+ * SelectWatchFolderWithDialog 打开原生文件夹选择框并返回选中路径（取消返回空串）。
+ */
+export function SelectWatchFolderWithDialog(): $CancellablePromise<string> {
+    return $Call.ByID(2373300437);
+}
+
+/**
+ * SetWatchFolder 更新并持久化监听文件夹配置；启用时会立即触发一次扫描。
+ */
+export function SetWatchFolder(path: string, enabled: boolean): $CancellablePromise<$models.WatchFolderConfig> {
+    return $Call.ByID(316245517, path, enabled).then(($result: any) => {
+        return $$createType0($result);
+    });
+}
+
 // Private type creation functions
-const $$createType0 = $models.BookSummary.createFrom;
-const $$createType1 = $Create.Array($$createType0);
+const $$createType0 = $models.WatchFolderConfig.createFrom;
+const $$createType1 = $models.BookSummary.createFrom;
+const $$createType2 = $Create.Array($$createType1);

@@ -16,7 +16,14 @@
 | **P2 账户与云端书库同步** | 登录/注册 AuthModal、`useAuthStore` 状态机、多设备状态、书籍云端上传与去重、标注实时同步 | `AuthModal.vue` / `auth.ts` / `AppShell.vue` / `LibraryView.vue` | ✅ 已完成 |
 | **P3 公版书源发现中心** | `GET /v1/sources` & `/search` 契约打通、分类精选（奥斯汀/科幻/哲学等）、一键入库并阅读 | `DiscoverView.vue` / `createSourcesApi` / `router.ts` | ✅ 已完成 |
 | **P4 格式扩展与外设深度适配** | TXT 智能分章与纯客户端 EPUB 转码、墨水屏（E-ink）零残影无动画高对比度、物理按键（音量键/翻页键）拦截映射、TTS 语音朗读浮条 | `txtParser.ts` / `TtsPlayer.vue` / `useTts.ts` / `readerStyles.ts` | ✅ 已完成 |
-| **构建与质量保证** | 全栈一键构建脚本、OpenAPI 校验、160 前端单测、全套后端单测、桌面/服务端可执行文件打包 | `scripts/build-all.ps1` / `vitest` / `go test` | ✅ 100% 验证通过 |
+| **M5–M6 防剧透 AI 与知识图谱** | 随阅读进度揭示的人物关系图谱（独立窗口/降噪）、防剧透 AI 问书（`book_passage` + `Gate(maxProgress)`）、前情提要浮卡、多格式后台正文抽取 | `CharacterGraphPanel.vue` / `AskPanel.vue` / `RecapCard.vue` / `internal/rag` | ✅ 已完成 |
+| **v0.5–v0.7 效率与沉淀升级** | 脚注原位弹窗、连续滚动/单双栏、离线 StarDict 词典、金句图、桌面双书分屏 + `Ctrl+K` 命令面板、URL/RSS 剪藏转 EPUB、Watch Folder + 静默自动上传、全局笔记中心（Obsidian/Anki 导出 + CFI 跳原文）、阅读统计与 16 周热力图 | `ReaderView.vue` / `CommandPaletteModal.vue` / `internal/clipper` / `watchfolder.go` / `NotesView.vue` / `readingStatsStore.ts` | ✅ 已完成 |
+| **构建与质量保证** | 全栈一键构建脚本、OpenAPI 校验、45 套前端单测（479+ 用例）、全套服务端与桌面端 Go 单测、桌面/服务端可执行文件打包 | `scripts/build-all.ps1` / `vitest` / `go test` | ✅ 100% 验证通过 |
+
+> 🚀 **中长期战略规划（v0.8 → v2.0）**：P0–P4 与 v0.5–v0.7 已全部闭环，后续完整产品愿景、分版本演进路线与详细技术实现方案请查阅：
+> - [**ROADMAP-V08-V20.md**](ROADMAP-V08-V20.md)（v0.8 → v2.0 战略愿景、八大发散创新方向与优先级矩阵）
+> - [**DESIGN-AI-AND-KNOWLEDGE-V2.md**](DESIGN-AI-AND-KNOWLEDGE-V2.md)（Hybrid RAG、互动人物图谱 v2、系列宇宙、FSRS 复习与 MCP Server）
+> - [**DESIGN-ENGINE-STORAGE-AND-PLATFORM-V2.md**](DESIGN-ENGINE-STORAGE-AND-PLATFORM-V2.md)（本地 SQLite、HLC CRDT 统计同步、神经语音 TTS、PDF/漫画、浏览器扩展与安全加固）
 
 ---
 

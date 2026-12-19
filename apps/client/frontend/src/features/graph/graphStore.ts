@@ -29,7 +29,72 @@ import type {
  * 响应是 `{nodes: [], edges: []}`，UI 显示空态文案，不报错。
  */
 
-/** 纯函数：按章节过滤图谱（防剧透闸门的核心，单独导出便于单测）。 */
+/**
+ * 兼容旧版服务端：若返回数据里尚未包含 `firstProgress`（或响应无 `maxProgress`），
+ * 按当前响应内最大 `firstChapter` 归一化补算近似进度（0..1），确保连旧服务端也能按全书进度过滤。
+ */
+function normalizeLegacyProgress(
+  graph: CharacterGraphResponse,
+): CharacterGraphResponse {
+  if (typeof graph.maxProgress === 'number') return graph
+  const nodes = Array.isArray(graph.nodes) ? graph.nodes : []
+  const edges = Array.isArray(graph.edges) ? graph.edges : []
+  const hasExplicitProgress =
+    nodes.some((n) => typeof n.firstProgress === 'number' && n.firstProgress > 0) ||
+    edges.some((e) => typeof e.firstProgress === 'number' && e.firstProgress > 0)
+  if (hasExplicitProgress) return graph
+
+  let maxCh = 0
+  for (const n of nodes) {
+    if (n.firstChapter > maxCh) maxCh = n.firstChapter
+  }
+  for (const e of edges) {
+    if (e.firstChapter > maxCh) maxCh = e.firstChapter
+  }
+  const span = maxCh > 0 ? maxCh + 1 : 1
+  return {
+    ...graph,
+    nodes: nodes.map((n) => ({
+      ...n,
+      firstProgress: typeof n.firstProgress === 'number' ? n.firstProgress : n.firstChapter / span,
+    })),
+    edges: edges.map((e) => ({
+      ...e,
+      firstProgress: typeof e.firstProgress === 'number' ? e.firstProgress : e.firstChapter / span,
+    })),
+  }
+}
+
+/** 纯函数：按全书阅读进度（0..1）过滤图谱（与目录结构彻底解耦，防剧透双闸门核心）。 */
+export function filterGraphByProgress(
+  graph: CharacterGraphView,
+  maxProgress: number,
+): CharacterGraphView {
+  const nodes = Array.isArray(graph.nodes) ? graph.nodes : []
+  const edges = Array.isArray(graph.edges) ? graph.edges : []
+  const cutoff = Math.max(0, Math.min(1, maxProgress)) + 1e-5
+
+  // 1. 边：只保留在已读全书进度内首次出现的关系。
+  const visibleEdges = edges.filter((e) => (e.firstProgress ?? 0) <= cutoff)
+
+  // 2. 节点：被可见边引用的必须保留；未连接的节点按已在已读范围内出场判断。
+  const referenced = new Set<string>()
+  for (const e of visibleEdges) {
+    referenced.add(e.from)
+    referenced.add(e.to)
+  }
+  const visibleNodes = nodes.filter(
+    (n) => referenced.has(n.id) || (n.chapterCount > 0 && (n.firstProgress ?? 0) <= cutoff),
+  )
+
+  // 3. 悬挂边防护：两端节点都在可见集合里才保留（后端数据不一致时不崩）。
+  const nodeIds = new Set(visibleNodes.map((n) => n.id))
+  const safeEdges = visibleEdges.filter((e) => nodeIds.has(e.from) && nodeIds.has(e.to))
+
+  return { nodes: visibleNodes, edges: safeEdges }
+}
+
+/** 纯函数：按章节过滤图谱（向后兼容旧单测与旧调用方）。 */
 export function filterGraphByChapter(
   graph: CharacterGraphView,
   maxChapter: number,
@@ -74,9 +139,11 @@ export interface GraphStoreState {
   generateProgress: Ref<number>
   /** 是否已成功加载过至少一次（区分"还没加载"与"加载了但为空"）。 */
   loaded: Ref<boolean>
-  /** 全书范围内是否已有图谱数据（用于在封面/序言章节时提示用户可切换"查看全书"）。 */
+  /** 全书范围内是否已有图谱数据（用于在开头尚未有人物出场时提示用户可切换"查看全书"）。 */
   hasFullGraph: Ref<boolean>
-  /** 当前过滤用的章节上限（= 当前阅读章节序号）。 */
+  /** 当前过滤用的全书进度上限（0..1，与目录结构无关）。 */
+  maxProgress: Ref<number>
+  /** 向后兼容别名（旧代码读取）。 */
   maxChapter: Ref<number>
   /** 拉取并应用过滤。 */
   reload: () => Promise<void>
@@ -94,7 +161,7 @@ interface AiJobDTO {
 
 export function useCharacterGraph(
   bookId: () => string,
-  currentChapter: () => number,
+  currentProgress: () => number,
 ): GraphStoreState {
   // ★ 原始响应放 shallowRef：节点/边是纯数据，不需要深响应式。
   const raw = shallowRef<CharacterGraphResponse | null>(null)
@@ -107,11 +174,17 @@ export function useCharacterGraph(
   const loaded = ref(false)
   const hasFullGraph = ref(false)
 
-  const maxChapter = computed(() => Math.max(0, currentChapter()))
+  const maxProgress = computed(() => {
+    const v = currentProgress()
+    if (!Number.isFinite(v) || v < 0) return 0
+    if (v > 1) return 1
+    return v
+  })
+  const maxChapter = computed(() => Math.round(maxProgress.value * 100))
 
   const filtered = computed<CharacterGraphView>(() => {
     if (raw.value === null) return { nodes: [], edges: [] }
-    return filterGraphByChapter(raw.value, maxChapter.value)
+    return filterGraphByProgress(raw.value, maxProgress.value)
   })
   const nodes = computed(() => filtered.value.nodes)
   const edges = computed(() => filtered.value.edges)
@@ -225,26 +298,32 @@ export function useCharacterGraph(
       return
     }
     try {
-      // maxChapter 同时发给后端（请求层过滤）与用于本地再过滤（双闸门）。
+      // 同时传 maxProgress（新服务端优先使用，按全书字符占比过滤）与 maxChapter=9999
+      // （兼容尚未升级的旧服务端，避免返回 400 maxChapter is required；旧版返回后由客户端按全书进度过滤）。
       const client = getSyncRuntime().client
-      const qs = '?maxChapter=' + encodeURIComponent(String(maxChapter.value))
+      const progStr = maxProgress.value.toFixed(4)
+      const qs = '?maxProgress=' + encodeURIComponent(progStr) + '&maxChapter=9999'
       const res = await client.request<CharacterGraphResponse>(
         '/v1/books/' + encodeURIComponent(id) + '/character-graph' + qs,
       )
-      raw.value = {
+      const normalized = normalizeLegacyProgress({
         bookId: res?.bookId ?? id,
-        maxChapter: res?.maxChapter ?? maxChapter.value,
+        maxChapter: res?.maxChapter ?? 0,
+        maxProgress: res?.maxProgress,
         nodes: Array.isArray(res?.nodes) ? res.nodes : [],
         edges: Array.isArray(res?.edges) ? res.edges : [],
-      }
+      })
+      raw.value = normalized
       loaded.value = true
-      if (raw.value.nodes.length > 0) {
+      if (filtered.value.nodes.length > 0) {
         hasFullGraph.value = true
-      } else if (maxChapter.value < 9999) {
+      } else if (normalized.nodes.length > 0) {
+        hasFullGraph.value = true
+      } else if (maxProgress.value < 0.9999) {
         // 防剧透探测：仅判断全书是否已生成图谱，不把后期节点放进 raw。
         try {
           const full = await client.request<CharacterGraphResponse>(
-            '/v1/books/' + encodeURIComponent(id) + '/character-graph?maxChapter=9999',
+            '/v1/books/' + encodeURIComponent(id) + '/character-graph?maxProgress=1&maxChapter=9999',
           )
           hasFullGraph.value = Array.isArray(full?.nodes) && full.nodes.length > 0
         } catch {
@@ -313,6 +392,7 @@ export function useCharacterGraph(
     generateProgress,
     loaded,
     hasFullGraph,
+    maxProgress,
     maxChapter,
     reload,
     generate,

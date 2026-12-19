@@ -1373,12 +1373,18 @@ export interface paths {
          */
         get: {
             parameters: {
-                query: {
+                query?: {
                     /**
-                     * @description 读者当前读到的章节序号（从 0 开始，与 booktext 的 Chapter.Index 一致）。
-                     *     只返回该章及之前已揭示的节点与边。**必填**：缺省即无法判定防剧透边界。
+                     * @description 读者当前的全书阅读进度（0.0 ~ 1.0，优先使用）。
+                     *     按全书正文字符占比过滤，完全不依赖书籍目录/分章结构。
+                     *     与 maxChapter 至少提供一个。
                      */
-                    maxChapter: number;
+                    maxProgress?: number;
+                    /**
+                     * @description 向后兼容参数：读者当前读到的章节序号（从 0 开始，与 booktext 的 Chapter.Index 一致）。
+                     *     当未提供 maxProgress 时生效。
+                     */
+                    maxChapter?: number;
                 };
                 header?: never;
                 path: {
@@ -1412,6 +1418,205 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/books/{bookId}/index": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bookId: string;
+            };
+            cookie?: never;
+        };
+        /** 查询正文段落索引状态 */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    bookId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BookIndexStatus"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/books/{bookId}/ask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bookId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 防剧透 AI 问书（SSE）
+         * @description 基于读者当前已读进度（`maxProgress`）检索相关原文片段并流式作答。
+         *     若该书尚未建立正文段落索引，自动入队 `book_index` 后台任务并返回 `409 index_required`。
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    bookId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["AskBookRequest"];
+                };
+            };
+            responses: {
+                /** @description text/event-stream（sources -> delta -> done/error） */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/event-stream": string;
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                /** @description 正文索引尚未就绪，details.jobId 为已自动入队的 book_index 任务 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 配额耗尽 */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["QuotaExceededError"];
+                    };
+                };
+                /** @description AI 网关未配置 */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/books/{bookId}/recap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bookId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 前情提要（Previously On...，SSE）
+         * @description 基于当前进度之前最近若干章的正文片段与活跃人物，流式生成简短前情提要。
+         *     索引未就绪时自动入队 `book_index` 并返回 `409 index_required`。
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    bookId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RecapBookRequest"];
+                };
+            };
+            responses: {
+                /** @description text/event-stream（meta -> delta -> done/error） */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/event-stream": string;
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
+                /** @description 正文索引尚未就绪 */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description 配额耗尽 */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["QuotaExceededError"];
+                    };
+                };
+                /** @description AI 网关未配置 */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -1475,8 +1680,10 @@ export interface components {
             kind: "person" | "place" | "org" | "term";
             /** @description 出场章数（用于节点大小/排序） */
             chapterCount: number;
-            /** @description 首次出场章节序号（防剧透过滤的依据） */
+            /** @description 首次出场章节序号（向后兼容） */
             firstChapter: number;
+            /** @description 首次出场的全书正文进度占比（0.0..1.0，与目录结构解耦） */
+            firstProgress?: number;
             /** @description 该人物的其它写法（别名/尊称/译名） */
             aliases?: string[];
         };
@@ -1504,8 +1711,10 @@ export interface components {
             relLabel?: string | null;
             /** @description 置信度。≥0.85 高置信，0.5–0.85 推测，<0.5 仅共现。 */
             confidence: number;
-            /** @description 该关系首次可知的章节序号（防剧透过滤的依据） */
+            /** @description 该关系首次可知的章节序号（向后兼容） */
             firstChapter: number;
+            /** @description 该关系首次可知的全书正文进度占比（0.0..1.0，防剧透过滤主依据） */
+            firstProgress?: number;
             /** @description 证据片段（可跳原文的坐标或引文） */
             evidence?: string | null;
             /**
@@ -1523,6 +1732,8 @@ export interface components {
             bookId: string;
             /** @description 本次过滤所用的进度章节（回显） */
             maxChapter: number;
+            /** @description 本次过滤所用的全书阅读进度（0.0..1.0，使用 maxProgress 查询时回显） */
+            maxProgress?: number;
             nodes: components["schemas"]["CharacterGraphNode"][];
             edges: components["schemas"]["CharacterGraphEdge"][];
         };
@@ -1766,9 +1977,45 @@ export interface components {
             /** @description 上文片段，用于保持术语一致 */
             context?: string | null;
         };
+        BookIndexStatus: {
+            /** Format: uuid */
+            bookId: string;
+            ready: boolean;
+            passageCount: number;
+            supported: boolean;
+            unsupportedReason?: string | null;
+            /** Format: uuid */
+            activeJobId?: string | null;
+        };
+        AskHistoryTurn: {
+            /** @enum {string} */
+            role: "user" | "assistant";
+            content: string;
+        };
+        AskSource: {
+            n: number;
+            passageIndex: number;
+            chapterIndex: number;
+            chapterTitle: string;
+            progressStart: number;
+            progressEnd: number;
+            snippet: string;
+        };
+        AskBookRequest: {
+            question: string;
+            maxProgress: number;
+            history?: components["schemas"]["AskHistoryTurn"][];
+            lang?: string | null;
+            model?: string | null;
+        };
+        RecapBookRequest: {
+            maxProgress: number;
+            lang?: string | null;
+            model?: string | null;
+        };
         AiJobCreate: {
             /** @enum {string} */
-            kind: "entity_normalize" | "book_translate" | "summarize";
+            kind: "entity_normalize" | "book_translate" | "book_index" | "summarize";
             /** Format: uuid */
             bookId: string;
             options?: {
@@ -1779,7 +2026,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "entity_normalize" | "book_translate" | "summarize";
+            kind: "entity_normalize" | "book_translate" | "book_index" | "summarize";
             /**
              * @description `paused` 与 `failed` 的区别是**可续跑性**：
              *     `paused` 表示额度耗尽，已完成的工作（块级译文）全部保留，

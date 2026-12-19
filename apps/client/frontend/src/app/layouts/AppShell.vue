@@ -2,10 +2,11 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { RouterLink, RouterView } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { BookMarked, Compass, Settings as SettingsIcon } from 'lucide-vue-next'
+import { BookMarked, Compass, Search, Settings as SettingsIcon, StickyNote } from 'lucide-vue-next'
 import WindowControls from '../components/WindowControls.vue'
 import AuthModal from '@/features/auth/components/AuthModal.vue'
 import { useAuthModal } from '@/features/auth/useAuthModal'
+import { openCommandPalette } from '@/features/command-palette/commandRegistry'
 import { useAuthStore } from '@/stores/auth'
 import { usePlatform } from '@/platform'
 import { useSyncStatus } from '@/features/sync/composables/useSyncStatus'
@@ -140,6 +141,14 @@ function handleHeaderDblClick(event: MouseEvent): void {
             <span>{{ t('app.discover') }}</span>
           </RouterLink>
           <RouterLink
+            to="/notes"
+            class="hpf-press hpf-focus inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1 text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-sunken)]/60 hover:text-[var(--color-text-primary)]"
+            active-class="!text-[var(--color-text-primary)] font-medium bg-[var(--color-surface-sunken)]"
+          >
+            <StickyNote aria-hidden="true" class="h-4 w-4" />
+            <span>{{ t('app.notes') }}</span>
+          </RouterLink>
+          <RouterLink
             to="/settings"
             class="hpf-press hpf-focus inline-flex min-h-[34px] items-center gap-1.5 rounded-lg px-3 py-1 text-[var(--color-text-secondary)] transition-colors hover:bg-[var(--color-surface-sunken)]/60 hover:text-[var(--color-text-primary)]"
             active-class="!text-[var(--color-text-primary)] font-medium bg-[var(--color-surface-sunken)]"
@@ -155,6 +164,20 @@ function handleHeaderDblClick(event: MouseEvent): void {
 
       <!-- 用户状态 / 登录按钮 -->
       <div class="flex items-center gap-2 pr-2 sm:gap-3" style="--wails-draggable: no-drag">
+        <!-- 全局命令面板入口胶囊（Ctrl+K） -->
+        <button
+          type="button"
+          data-testid="header-command-palette"
+          class="hidden min-h-[30px] items-center gap-2 rounded-full border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] px-2.5 py-0.5 text-xs text-[var(--color-text-secondary)] transition hover:border-[var(--color-accent)] hover:text-[var(--color-text-primary)] md:flex"
+          :title="`${t('commandPalette.title')} (Ctrl+K)`"
+          @click="openCommandPalette()"
+        >
+          <Search aria-hidden="true" class="h-3.5 w-3.5 opacity-75" />
+          <span class="hidden lg:inline">{{ t('commandPalette.trigger') }}</span>
+          <kbd class="rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface-sunken)] px-1 py-0.2 text-[10px] text-[var(--color-text-tertiary)]">
+            Ctrl+K
+          </kbd>
+        </button>
         <!-- 同步状态胶囊：phase 文案走 i18n sync.*，pending 数是待推送 op 数 -->
         <button
           type="button"
@@ -206,7 +229,7 @@ function handleHeaderDblClick(event: MouseEvent): void {
     <nav
       data-testid="mobile-tabbar"
       aria-label="Primary navigation"
-      class="grid shrink-0 grid-cols-3 border-t border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] sm:hidden"
+      class="grid shrink-0 grid-cols-4 border-t border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] sm:hidden"
       style="padding-bottom: env(safe-area-inset-bottom, 0px);"
     >
       <RouterLink
@@ -224,6 +247,14 @@ function handleHeaderDblClick(event: MouseEvent): void {
       >
         <Compass aria-hidden="true" class="h-5 w-5" />
         <span>{{ t('app.discover') }}</span>
+      </RouterLink>
+      <RouterLink
+        to="/notes"
+        class="hpf-press flex min-h-[54px] flex-col items-center justify-center gap-1 text-[11px] font-medium text-[var(--color-text-secondary)] transition-colors"
+        active-class="!text-[var(--color-accent)]"
+      >
+        <StickyNote aria-hidden="true" class="h-5 w-5" />
+        <span>{{ t('app.notes') }}</span>
       </RouterLink>
       <RouterLink
         to="/settings"

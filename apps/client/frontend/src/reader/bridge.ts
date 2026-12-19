@@ -70,6 +70,8 @@ export interface BridgeHandlers {
    *   就必须由这边把坐标报回去（见 pointerPageY）。
    */
   onHover?(pageY: number): void
+  /** 指针按下或滚轮落入当前章节文档时触发（分屏模式用于切换焦点栏）。 */
+  onFocus?(): void
 }
 
 export interface BridgeOptions {
@@ -79,6 +81,8 @@ export interface BridgeOptions {
   wheelDebounceMs?: number
   /** wheel 冷却窗口（ms），防止单次滚动多翻。 */
   wheelCooldownMs?: number
+  /** 是否允许拦截滚轮为翻页（连续滚动模式下返回 false，保留浏览器自然滚动）。 */
+  shouldInterceptWheel?: () => boolean
   /**
    * 阅读面宿主元素。**翻页热区必须按阅读面算**，否则分栏排版下热区会整段错位
    * （见 toHostRatio 的说明）。
@@ -158,6 +162,10 @@ export function createWheelTurnHandler(
   let resetTimer: ReturnType<typeof setTimeout> | undefined
 
   return (event: WheelEvent) => {
+    if (options.shouldInterceptWheel && !options.shouldInterceptWheel()) {
+      acc = 0
+      return
+    }
     // 阻止浏览器对 #container 的原生失真滚动，确保翻页始终受引擎对齐约束
     event.preventDefault()
 
@@ -224,6 +232,11 @@ export function bridgeSectionDocument(
   doc.addEventListener(
     'wheel',
     (event: Event) => {
+      handlers.onFocus?.()
+      if (options.shouldInterceptWheel && !options.shouldInterceptWheel()) {
+        acc = 0
+        return
+      }
       const deltaY = (event as WheelEvent).deltaY
       const t = performance.now()
       if (t - lastTurnAt < cooldownMs) {
@@ -276,18 +289,20 @@ export function bridgeSectionDocument(
     { signal },
   )
 
+  doc.addEventListener(
+    'pointerdown',
+    (event: Event) => {
+      handlers.onFocus?.()
+      const sel = win.getSelection()
+      selectionAtPointerDown = Boolean(sel && !sel.isCollapsed && (sel.toString().trim() !== ''))
+      const type = (event as PointerEvent).pointerType
+      if (type === 'touch' || type === 'pen' || type === 'mouse') lastPointerType = type
+    },
+    { signal, passive: true },
+  )
+
   if (handlers.onTap || handlers.onDoubleTap || handlers.onClick) {
     const onTap = handlers.onTap
-    doc.addEventListener(
-      'pointerdown',
-      (event: Event) => {
-        const sel = win.getSelection()
-        selectionAtPointerDown = Boolean(sel && !sel.isCollapsed && (sel.toString().trim() !== ''))
-        const type = (event as PointerEvent).pointerType
-        if (type === 'touch' || type === 'pen' || type === 'mouse') lastPointerType = type
-      },
-      { signal, passive: true },
-    )
     doc.addEventListener(
       'click',
       (event: Event) => {

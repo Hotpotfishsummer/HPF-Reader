@@ -1,7 +1,7 @@
 # HPF-Reader 文档索引与知识库总览
 
-> **当前阶段**：**核心里程碑已全量交付（M1 ~ M5 / P0 ~ P4 全部完成）** ｜ 更新时间：2026-11-22  
-> **验证基线**（最新一次全栈构建实测）：全栈构建成功；Docker 容器冒烟 **95/95**；跨端集成测试 **72/72**；前端单测 **325/325**（27 文件）；服务端 Go 测试 **230 个用例（含子测试 248 项）**全通。
+> **当前阶段**：**v0.7.x 核心与效率能力已全量交付（M1–M6 / P0–P4 / v0.5–v0.7 全部完成），进入 v0.8–v2.0 规划演进期** ｜ 更新时间：2026-12-14  
+> **验证基线**（最新一次全栈构建实测）：全栈构建成功；前端类型检查 0 报错；前端单测 **45 文件 / 479+ 用例**全通；服务端与桌面端 Go 单元测试全通。
 
 ---
 
@@ -26,7 +26,13 @@ flowchart TD
 
 | 文档 | 作用与核心内容 | 重点关注 |
 |---|---|---|
-| [**ROADMAP.md**](ROADMAP.md) | **功能里程碑交付总表 (P0 ~ P4)**：从排版手势、双语翻译、云端同步到书源发现、墨水屏适配的完整交付现状。 | P0~P4 验收状态、后续规划 |
+| [**ROADMAP.md**](ROADMAP.md) | **历史与当前交付总表 (P0 ~ v0.7)**：从排版手势、双语翻译、云端同步、防剧透 AI 到分屏、剪藏、笔记中心与阅读统计的完整交付现状。 | P0~v0.7 验收状态 |
+| [**ROADMAP-V08-V20.md**](ROADMAP-V08-V20.md) | **中长期战略愿景与路线图 (v0.8 → v2.0)**：八大发散创新方向、分版本演进图谱、投入/惊喜度矩阵与 Non-Goals。 | v0.8 / v0.9 / v1.0 / v1.5 / v2.0 规划 |
+| [**DESIGN-AI-AND-KNOWLEDGE-V2.md**](DESIGN-AI-AND-KNOWLEDGE-V2.md) | **AI 2.0 与知识闭环技术方案**：Hybrid BM25+pgvector RRF、互动人物图谱 v2、系列宇宙、划词语境剖析、FSRS 间隔重复与 MCP Server。 | DDL 草案、防剧透不变量、MCP 工具契约 |
+| [**DESIGN-ENGINE-STORAGE-AND-PLATFORM-V2.md**](DESIGN-ENGINE-STORAGE-AND-PLATFORM-V2.md) | **存储、语音、格式与跨端安全技术方案**：桌面端 SQLite 迁移、HLC CRDT 扩展、神经语音 TTS、PDF 裁白边与文本层、浏览器扩展、PWA 与安全收尾。 | SQLite 表设计、TTS 架构、安全加固 |
+| [**DESIGN-API-AND-SYNC-CONTRACT-V2.md**](DESIGN-API-AND-SYNC-CONTRACT-V2.md) | **跨端契约与同步协议演进蓝图**：OpenAPI 3.1 v2 新增路由总表、`00011`–`00016` 数据库迁移序列、HLC v2 G-Counter/FSRS 同步与版本混跑兼容矩阵。 | OpenAPI 演进、DDL 序列、同步兼容性 |
+| [**DESIGN-UX-AND-EXPERIENCE-V2.md**](DESIGN-UX-AND-EXPERIENCE-V2.md) | **产品体验、每日阅读仪式与性能预算蓝图**：Zen 心流、双书联动分屏、图谱交互规范、浏览器扩展/移动分享路径与包体/性能硬性门禁。 | 交互规范、性能预算、零锁定策略 |
+| [**PLAN-V08-V10-EXECUTION.md**](PLAN-V08-V10-EXECUTION.md) | **v0.8 → v1.0 工程落地拆解与风险登记册**：Sprint 级任务包（S8-01 ~ S10-04）、改动落位、DoD 验收标准与技术风险预案。 | Sprint 排期、验收门禁、风险预案 |
 | [**apps/server/STATUS.md**](../apps/server/STATUS.md) | **服务端 (S端) 深度交付报告**：架构实现、PostgreSQL 迁移、HLC 同步裁决、AI 双维度配额、OPDS 书源、真模型实测。 | 冒烟测试断言、缺陷修复记录 (F-01~F-06)、思考 token 倍率 |
 | [**apps/client/STATUS.md**](../apps/client/STATUS.md) | **客户端 (C端) 深度交付报告**：Wails 外壳、foliate-js 闭包隔离、老旧 WebView (Chromium 91) 三大阻塞修复、真实 exe 截图证据。 | L2 CSP 隔离策略、@layer 扁平化、内置 Polyfill 清单 |
 | [**DOCKER-BACKEND-AND-INTEGRATION-TESTING.md**](DOCKER-BACKEND-AND-INTEGRATION-TESTING.md) | **Docker 后端验证与跨端全链路集成测试报告**：95 项容器内端到端冒烟 + 72 项跨端自动化测试实测结果。 | 双网络拓扑 (Edge/Backend)、多设备同步验证、Windows 网络避坑 |

@@ -352,6 +352,10 @@ export function registerAiTokenGetter(getter: () => string | null): void {
   tokenGetter = getter
 }
 
+export function getAiAccessToken(): string | null {
+  return tokenGetter()
+}
+
 function getTokenFromClient(_client: ApiClient): string | null {
   return tokenGetter()
 }

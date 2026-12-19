@@ -283,3 +283,31 @@ export class RelayTransportInfo {
         return new RelayTransportInfo($$parsedSource as Partial<RelayTransportInfo>);
     }
 }
+
+/**
+ * WatchFolderConfig 描述本地监听文件夹配置（持久化到 <dataDir>/watch-folder.json）。
+ */
+export class WatchFolderConfig {
+    "enabled": boolean;
+    "path": string;
+
+    /** Creates a new WatchFolderConfig instance. */
+    constructor($$source: Partial<WatchFolderConfig> = {}) {
+        if (!("enabled" in $$source)) {
+            this["enabled"] = false;
+        }
+        if (!("path" in $$source)) {
+            this["path"] = "";
+        }
+
+        Object.assign(this, $$source);
+    }
+
+    /**
+     * Creates a new WatchFolderConfig instance from a string or object.
+     */
+    static createFrom($$source: any = {}): WatchFolderConfig {
+        let $$parsedSource = typeof $$source === 'string' ? JSON.parse($$source) : $$source;
+        return new WatchFolderConfig($$parsedSource as Partial<WatchFolderConfig>);
+    }
+}

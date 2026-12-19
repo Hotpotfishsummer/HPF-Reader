@@ -50,8 +50,8 @@ import type { CharacterGraphRelType } from '../../../api/contract'
 
 const props = defineProps<{
   bookId: string
-  /** 当前阅读章节序号（useFoliateEngine 的 lastLocation.index）。 */
-  currentChapterIndex: number
+  /** 当前全书阅读进度（0..1，useFoliateEngine 的 lastLocation.fraction，完全不依赖目录结构）。 */
+  currentProgress: number
   /** 当前书籍格式（PDF/CBZ 等不支持文本抽取的格式明确提示）。 */
   format?: string
   /** 独立窗口模式：默认占满视口且隐藏嵌套放大/新窗口按钮。 */
@@ -71,7 +71,7 @@ const formatUnsupportedText = computed(() => {
 const graphRef = ref<VNetworkGraphInstance>()
 const graphInstanceKey = ref(0)
 
-const showAllChapters = ref(props.currentChapterIndex >= 9999)
+const showAllChapters = ref(props.currentProgress >= 0.9999)
 const coreOnly = ref(true)
 const expanded = ref(false)
 const relTypeFilter = ref<'all' | 'semantic' | CharacterGraphRelType>('all')
@@ -202,7 +202,7 @@ function relTypeLabel(relType: CharacterGraphRelType): string {
 async function openStandaloneWindow(): Promise<void> {
   if (!props.bookId) return
   if (platform.window.openGraphWindow) {
-    await platform.window.openGraphWindow(props.bookId, effectiveMaxChapter.value)
+    await platform.window.openGraphWindow(props.bookId, effectiveMaxProgress.value)
     return
   }
   expanded.value = true
@@ -241,22 +241,31 @@ onMounted(() => {
   window.addEventListener('storage', handleStorageChange)
 })
 
-const effectiveMaxChapter = computed(() =>
-  showAllChapters.value ? 9999 : props.currentChapterIndex,
+const effectiveMaxProgress = computed(() =>
+  showAllChapters.value ? 1 : Math.max(0, Math.min(1, props.currentProgress)),
 )
+const progressPercent = computed(() => Math.round(effectiveMaxProgress.value * 100))
+
+function formatProgressPct(p?: number): number {
+  if (typeof p !== 'number' || !Number.isFinite(p)) return 0
+  return Math.max(0, Math.min(100, Math.round(p * 100)))
+}
 
 const graph = useCharacterGraph(
   () => props.bookId,
-  () => effectiveMaxChapter.value,
+  () => effectiveMaxProgress.value,
 )
 
+// 当全书进度变化 ≥ 0.5%（或切换书籍/全书开关）时重新拉取，避免翻单页频繁发请求。
+const quantizedProgress = computed(() => Math.round(effectiveMaxProgress.value * 200))
+
 watch(
-  () => [props.bookId, effectiveMaxChapter.value] as const,
+  () => [props.bookId, quantizedProgress.value] as const,
   (curr, prev) => {
     const id = curr[0]
     const prevId = prev?.[0]
-    const chChanged = curr[1] !== prev?.[1]
-    if (id !== '' && (id !== prevId || chChanged || !graph.loaded.value)) void graph.reload()
+    const progChanged = curr[1] !== prev?.[1]
+    if (id !== '' && (id !== prevId || progChanged || !graph.loaded.value)) void graph.reload()
   },
   { immediate: true },
 )
@@ -1092,7 +1101,7 @@ const isEmpty = computed(
               {{
                 showAllChapters
                   ? t('reader.graphShowAll')
-                  : t('reader.graphProgress', { n: graph.maxChapter.value + 1 })
+                  : t('reader.graphProgress', { n: progressPercent })
               }}
             </span>
             <span
@@ -1418,7 +1427,7 @@ const isEmpty = computed(
         class="flex flex-1 flex-col items-center justify-center gap-4 px-6 py-10 text-center text-sm leading-relaxed text-[var(--color-text-secondary)]"
       >
         <template v-if="graph.hasFullGraph.value && !showAllChapters">
-          <p class="max-w-md">{{ t('reader.graphEmptyChapterWithFull', { n: graph.maxChapter.value + 1 }) }}</p>
+          <p class="max-w-md">{{ t('reader.graphEmptyChapterWithFull', { n: progressPercent }) }}</p>
           <div class="flex flex-wrap items-center justify-center gap-2.5">
             <button
               type="button"
@@ -1778,7 +1787,7 @@ const isEmpty = computed(
                 “{{ hoveredEdge.evidence }}”
               </p>
               <p class="mt-1 text-[11px] text-[var(--color-text-tertiary)]">
-                {{ t('reader.graphFirstChapter', { n: hoveredEdge.firstChapter + 1 }) }}
+                {{ t('reader.graphFirstChapter', { n: formatProgressPct(hoveredEdge.firstProgress) }) }}
               </p>
             </div>
 
@@ -1948,7 +1957,7 @@ const isEmpty = computed(
 
                   <div class="mt-2 flex items-center justify-between text-[11px] text-[var(--color-text-tertiary)]">
                     <span>{{ t('reader.graphConfidence', { n: Math.round(rel.confidence * 100) }) }}</span>
-                    <span>{{ t('reader.graphFirstChapter', { n: rel.firstChapter + 1 }) }}</span>
+                    <span>{{ t('reader.graphFirstChapter', { n: formatProgressPct(rel.firstProgress) }) }}</span>
                   </div>
                 </li>
               </ul>
@@ -2003,7 +2012,7 @@ const isEmpty = computed(
 
               <div class="mt-4 flex items-center justify-between rounded-lg bg-[var(--color-surface-sunken)] px-3 py-2 text-xs text-[var(--color-text-secondary)]">
                 <span>{{ t('reader.graphConfidence', { n: Math.round(selectedEdge.confidence * 100) }) }}</span>
-                <span>{{ t('reader.graphFirstChapter', { n: selectedEdge.firstChapter + 1 }) }}</span>
+                <span>{{ t('reader.graphFirstChapter', { n: formatProgressPct(selectedEdge.firstProgress) }) }}</span>
               </div>
 
               <blockquote

@@ -1,6 +1,7 @@
 import { markRaw, onScopeDispose, shallowRef, type ShallowRef } from 'vue'
 import type { FoliateBook, FoliateTOCItem, View } from 'foliate-js/view.js'
 import { attachL2Sanitizer, type SanitizeOptions, type SanitizeStats } from './sanitize'
+import { extractFootnoteText, isFootnoteLink, type FootnotePreview } from './footnotes'
 
 /**
  * foliate-js 的命令式生命周期封装。
@@ -31,6 +32,7 @@ export interface EngineHooks {
   /** doc 只用于挂监听，用完即弃；不要存进响应式状态。 */
   onLoad(doc: Document, index: number): void
   onExternalLink(href: string): void
+  onFootnote?(preview: FootnotePreview): void
   onSanitize?(stats: SanitizeStats): void
 }
 
@@ -53,6 +55,10 @@ export interface EngineLayout {
   marginInline: number
   /** 百分比（foliate 按容器宽度解释）。 */
   columnGapPercent: number
+  /** 分页（paginated）或连续上下滚动（scrolled）。 */
+  flow?: 'paginated' | 'scrolled'
+  /** 阅读方向：auto（随书籍元数据） / ltr / rtl（日漫等右向左阅读）。 */
+  direction?: 'auto' | 'ltr' | 'rtl'
 }
 
 export interface SearchResultItem {
@@ -150,11 +156,49 @@ export function useFoliateEngine(
     const detail = (event as CustomEvent<{ href_?: string; href?: string }>).detail
     hooks.onExternalLink(detail?.href_ ?? detail?.href ?? '')
   }
+  const onLink = (event: Event): void => {
+    if (!hooks.onFootnote || !view?.book) return
+    const detail = (event as CustomEvent<{ a?: Element; href?: string }>).detail
+    const a = detail?.a
+    const href = detail?.href ?? ''
+    if (!a || !href || !isFootnoteLink(a)) return
+    event.preventDefault()
+    const currentView = view
+    const book = currentView.book as unknown as {
+      resolveHref?: (h: string) => Promise<{ index: number; anchor?: (doc: Document) => Element | Range }> | { index: number; anchor?: (doc: Document) => Element | Range }
+      sections?: Array<{ createDocument?: () => Promise<Document> }>
+    }
+    const label = (a.textContent ?? '').trim() || '注'
+    void Promise.resolve(book.resolveHref?.(href))
+      .then(async (resolved) => {
+        if (!resolved || typeof resolved.index !== 'number') {
+          await currentView.goTo(href)
+          return
+        }
+        const section = book.sections?.[resolved.index]
+        const doc = await section?.createDocument?.()
+        if (!doc) {
+          await currentView.goTo(href)
+          return
+        }
+        const target = resolved.anchor?.(doc)
+        const text = extractFootnoteText(doc, target)
+        if (!text) {
+          await currentView.goTo(href)
+          return
+        }
+        hooks.onFootnote?.({ href, label, text })
+      })
+      .catch(() => {
+        void currentView.goTo(href)
+      })
+  }
 
   function detachListeners(target: View): void {
     target.removeEventListener('relocate', onRelocate)
     target.removeEventListener('load', onLoad)
     target.removeEventListener('external-link', onExternalLink)
+    target.removeEventListener('link', onLink)
   }
 
   async function destroy(target: View): Promise<void> {
@@ -196,6 +240,7 @@ export function useFoliateEngine(
     element.addEventListener('relocate', onRelocate)
     element.addEventListener('load', onLoad)
     element.addEventListener('external-link', onExternalLink)
+    element.addEventListener('link', onLink)
 
     try {
       // ★ makeBook 之后再 view.open(book)：这样我们能在 renderer.open 之前
@@ -267,12 +312,20 @@ export function useFoliateEngine(
       const renderer = view?.renderer
       if (!renderer) return
       // 顺序有意为之：先把不触发重排的设好，最后再设 max-inline-size（它会 render()）。
+      const flow = layout.flow ?? 'paginated'
+      renderer.setAttribute('flow', flow)
+      if (layout.direction && layout.direction !== 'auto') {
+        renderer.setAttribute('dir', layout.direction)
+      } else {
+        renderer.removeAttribute('dir')
+      }
       renderer.setAttribute('gap', `${layout.columnGapPercent}%`)
       renderer.setAttribute('margin', `${layout.marginInline}px`)
-      renderer.setAttribute('max-column-count', String(layout.columns))
+      renderer.setAttribute('max-column-count', String(flow === 'scrolled' ? 1 : layout.columns))
       renderer.setAttribute('max-inline-size', `${layout.maxInlineSize}px`)
       // 供 E2E / 调试观测"我们要求了几栏"（真正是否生效由页数变化证明）。
-      view?.setAttribute('data-hpf-columns', String(layout.columns))
+      view?.setAttribute('data-hpf-columns', String(flow === 'scrolled' ? 1 : layout.columns))
+      view?.setAttribute('data-hpf-flow', flow)
     },
     getPageCount: () => {
       const renderer = view?.renderer as (HTMLElement & { pages?: number }) | undefined

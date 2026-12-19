@@ -186,9 +186,19 @@ func (s *Server) routes() http.Handler {
 	// 人物关系图谱（M6-2）：按阅读进度过滤的防剧透查询。
 	mux.HandleFunc("GET /v1/books/{bookId}/character-graph", s.requireAuth(s.handleGetCharacterGraph))
 
+	// 防剧透 AI 问书 / 前情提要（v0.6）：共用正文段落索引与 maxProgress 闸门。
+	mux.HandleFunc("GET /v1/books/{bookId}/index", s.requireAuth(s.handleGetBookIndex))
+	mux.HandleFunc("POST /v1/books/{bookId}/ask", s.requireAuth(s.handleAskBook))
+	mux.HandleFunc("POST /v1/books/{bookId}/recap", s.requireAuth(s.handleRecapBook))
+
 	// ---- sources ----
 	mux.HandleFunc("GET /v1/sources", s.requireAuth(s.handleSourceList))
 	mux.HandleFunc("GET /v1/sources/search", s.requireAuth(s.handleSourceSearch))
+
+	// ---- web clip / RSS to EPUB (v0.7) ----
+	mux.HandleFunc("POST /v1/clip/url", s.requireAuth(s.handleClipURL))
+	mux.HandleFunc("POST /v1/clip/rss/preview", s.requireAuth(s.handleClipRSSPreview))
+	mux.HandleFunc("POST /v1/clip/rss/digest", s.requireAuth(s.handleClipRSSDigest))
 
 	return s.chain(mux)
 }

@@ -14,6 +14,11 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/features/discover/DiscoverView.vue'),
   },
   {
+    path: '/notes',
+    name: 'notes',
+    component: () => import('@/features/notes/NotesView.vue'),
+  },
+  {
     path: '/reader/:bookId',
     name: 'reader',
     component: () => import('@/reader/ReaderView.vue'),

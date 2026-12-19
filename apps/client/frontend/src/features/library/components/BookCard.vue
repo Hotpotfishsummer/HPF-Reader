@@ -2,15 +2,24 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { Pencil, Star } from 'lucide-vue-next'
 import type { BookRecord } from '@/platform'
 
 const props = withDefaults(
   defineProps<{
     book: BookRecord
+    /** 可选覆盖标题/作者/封面/标签/评分（来自 bookMetaStore）。 */
+    displayTitle?: string
+    displayAuthor?: string
+    coverUrl?: string
+    tags?: string[]
+    rating?: number
     /** 本地缓存的阅读百分比（0-100）。0 或未传表示没读过。 */
     progress?: number
     /** 无后端时隐藏"移除"（不是书库条目就不能删）。 */
     removable?: boolean
+    /** 是否显示编辑元数据按钮。 */
+    editable?: boolean
     /** 是否可同步至云端。 */
     canUpload?: boolean
     /** 云端是否已有同内容哈希的条目（有则显示"已上传到云端"）。 */
@@ -25,8 +34,14 @@ const props = withDefaults(
     sessionOnly?: boolean
   }>(),
   {
+    displayTitle: undefined,
+    displayAuthor: undefined,
+    coverUrl: undefined,
+    tags: undefined,
+    rating: undefined,
     progress: 0,
     removable: true,
+    editable: false,
     canUpload: false,
     inCloud: false,
     uploading: false,
@@ -35,7 +50,12 @@ const props = withDefaults(
     sessionOnly: false,
   },
 )
-const emit = defineEmits<{ remove: []; upload: [] }>()
+const emit = defineEmits<{ remove: []; upload: []; edit: [] }>()
+
+const resolvedTitle = computed(() => props.displayTitle?.trim() || props.book.title)
+const resolvedAuthor = computed(() =>
+  props.displayAuthor !== undefined ? props.displayAuthor : props.book.author,
+)
 
 const { t } = useI18n()
 
@@ -104,43 +124,68 @@ const coverPalette = computed(() => {
     <RouterLink
       :to="`/reader/${props.book.id}`"
       class="relative mb-3 flex aspect-[3/4] flex-col justify-between overflow-hidden rounded-lg p-3.5 shadow-inner transition-transform duration-200 group-hover:scale-[1.01]"
-      :style="{ background: coverPalette.bg, color: coverPalette.ink }"
+      :style="props.coverUrl ? undefined : { background: coverPalette.bg, color: coverPalette.ink }"
     >
-      <!-- 左侧书脊微光 -->
-      <span
-        aria-hidden="true"
-        class="pointer-events-none absolute inset-y-0 left-0 w-2.5"
-        :style="{ background: coverPalette.spine }"
-      />
-      <div class="relative flex items-center justify-end">
-        <span class="rounded bg-white/65 px-1.5 py-0.5 text-[10px] font-semibold tracking-wider uppercase backdrop-blur-[1px]">
-          {{ props.book.format }}
-        </span>
-      </div>
-      <div class="relative my-auto pl-2 pr-1">
-        <p class="line-clamp-4 font-serif text-sm font-semibold leading-snug tracking-tight">
-          {{ props.book.title }}
-        </p>
-        <p v-if="props.book.author" class="mt-1.5 truncate text-[11px] opacity-75">
-          {{ props.book.author }}
-        </p>
-      </div>
-      <div class="relative flex items-center justify-between pl-2 text-[10px] opacity-65">
-        <span>{{ formatSize(props.book.sizeBytes) }}</span>
-        <span v-if="props.progress > 0" class="font-semibold tabular-nums">{{ props.progress }}%</span>
-      </div>
+      <img
+        v-if="props.coverUrl"
+        :src="props.coverUrl"
+        :alt="resolvedTitle"
+        class="absolute inset-0 h-full w-full object-cover"
+      >
+      <template v-else>
+        <!-- 左侧书脊微光 -->
+        <span
+          aria-hidden="true"
+          class="pointer-events-none absolute inset-y-0 left-0 w-2.5"
+          :style="{ background: coverPalette.spine }"
+        />
+        <div class="relative flex items-center justify-between gap-1">
+          <span
+            v-if="props.rating && props.rating > 0"
+            class="inline-flex items-center gap-0.5 rounded bg-white/75 px-1.5 py-0.5 text-[10px] font-semibold text-amber-600 backdrop-blur-[1px]"
+          >
+            <Star aria-hidden="true" class="h-2.5 w-2.5 fill-current" />
+            {{ props.rating }}
+          </span>
+          <span v-else />
+          <span class="rounded bg-white/65 px-1.5 py-0.5 text-[10px] font-semibold tracking-wider uppercase backdrop-blur-[1px]">
+            {{ props.book.format }}
+          </span>
+        </div>
+        <div class="relative my-auto pl-2 pr-1">
+          <p class="line-clamp-4 font-serif text-sm font-semibold leading-snug tracking-tight">
+            {{ resolvedTitle }}
+          </p>
+          <p v-if="resolvedAuthor" class="mt-1.5 truncate text-[11px] opacity-75">
+            {{ resolvedAuthor }}
+          </p>
+        </div>
+        <div class="relative flex items-center justify-between pl-2 text-[10px] opacity-65">
+          <span>{{ formatSize(props.book.sizeBytes) }}</span>
+          <span v-if="props.progress > 0" class="font-semibold tabular-nums">{{ props.progress }}%</span>
+        </div>
+      </template>
     </RouterLink>
 
     <RouterLink
       :to="`/reader/${props.book.id}`"
       class="line-clamp-2 text-sm font-medium text-[var(--color-text-primary)] transition-colors hover:text-[var(--color-accent)]"
-      :title="props.book.title"
+      :title="resolvedTitle"
     >
-      {{ props.book.title }}
+      {{ resolvedTitle }}
     </RouterLink>
     <p class="mt-1 truncate text-xs text-[var(--color-text-secondary)]">
-      {{ props.book.author || '—' }} · {{ props.book.format.toUpperCase() }} · {{ formatSize(props.book.sizeBytes) }}
+      {{ resolvedAuthor || '—' }} · {{ props.book.format.toUpperCase() }} · {{ formatSize(props.book.sizeBytes) }}
     </p>
+    <div v-if="props.tags && props.tags.length > 0" class="mt-1.5 flex flex-wrap gap-1">
+      <span
+        v-for="tag in props.tags.slice(0, 3)"
+        :key="tag"
+        class="rounded-full bg-[var(--color-surface-sunken)] px-1.5 py-0.2 text-[10px] text-[var(--color-text-tertiary)]"
+      >
+        #{{ tag }}
+      </span>
+    </div>
 
     <!-- 本地阅读进度：来自 localStorage 缓存，不需要任何后端 -->
     <div v-if="props.progress > 0" class="mt-2">
@@ -176,6 +221,17 @@ const coverPalette = computed(() => {
         {{ t('library.read') }}
       </RouterLink>
       <div class="flex shrink-0 items-center gap-1">
+        <button
+          v-if="props.editable"
+          type="button"
+          data-testid="book-edit"
+          class="hpf-press hpf-focus inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--color-text-secondary)] transition hover:text-[var(--color-accent)]"
+          :aria-label="t('library.editMetaTitle')"
+          :title="t('library.editMetaTitle')"
+          @click="emit('edit')"
+        >
+          <Pencil aria-hidden="true" class="h-3.5 w-3.5" />
+        </button>
         <!--
           ★ 上传按钮：图标即状态，不再有文字。
             未上传 → 云上传图标；已上传 → 对勾（且不再显示上传按钮）。

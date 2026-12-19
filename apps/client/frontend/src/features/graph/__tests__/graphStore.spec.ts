@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { configureSyncEngine } from '../../sync/runtime'
 import { SESSION_STORAGE_KEY } from '../../sync/session'
 import { createMemoryStorage } from '../../sync/storage'
-import { filterGraphByChapter, useCharacterGraph } from '../graphStore'
+import { filterGraphByChapter, filterGraphByProgress, useCharacterGraph } from '../graphStore'
 import type { CharacterGraphEdge, CharacterGraphNode, CharacterGraphView } from '../types'
 
 /**
@@ -91,6 +91,34 @@ describe('filterGraphByChapter（maxChapter 防剧透过滤）', () => {
     filterGraphByChapter(g, 1)
     expect(g.nodes).toHaveLength(2)
     expect(g.edges).toHaveLength(1)
+  })
+})
+
+describe('filterGraphByProgress（全书进度 0..1 防剧透过滤，不依赖目录）', () => {
+  it('★ 晚于当前全书进度首次出现的人物与关系被过滤掉', () => {
+    const g = graph(
+      [
+        node({ id: 'a', firstProgress: 0.05 }),
+        node({ id: 'b', firstProgress: 0.2 }),
+        node({ id: 'c', firstProgress: 0.65, chapterCount: 2 }),
+      ],
+      [
+        edge({ id: 'e1', from: 'a', to: 'b', firstProgress: 0.25 }),
+        edge({ id: 'e2', from: 'b', to: 'c', firstProgress: 0.7 }),
+      ],
+    )
+    const out = filterGraphByProgress(g, 0.3)
+    expect(out.edges.map((e) => e.id)).toEqual(['e1'])
+    expect(out.nodes.map((n) => n.id).sort()).toEqual(['a', 'b'])
+  })
+
+  it('★ 边界含端点：firstProgress 恰好等于 maxProgress 的边保留', () => {
+    const g = graph(
+      [node({ id: 'a', firstProgress: 0.1 }), node({ id: 'b', firstProgress: 0.3 })],
+      [edge({ id: 'e1', from: 'a', to: 'b', firstProgress: 0.3 })],
+    )
+    expect(filterGraphByProgress(g, 0.3).edges).toHaveLength(1)
+    expect(filterGraphByProgress(g, 0.29).edges).toHaveLength(0)
   })
 })
 

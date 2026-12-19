@@ -14,34 +14,37 @@ import (
 // characterGraphNodeDTO 对应 CharacterGraphNode。
 // Aliases 契约里是可选数组：空时输出 [] 而不是 null（前端不用判空）。
 type characterGraphNodeDTO struct {
-	ID           string   `json:"id"`
-	Canonical    string   `json:"canonical"`
-	Kind         string   `json:"kind"`
-	ChapterCount int      `json:"chapterCount"`
-	FirstChapter int      `json:"firstChapter"`
-	Aliases      []string `json:"aliases"`
+	ID            string   `json:"id"`
+	Canonical     string   `json:"canonical"`
+	Kind          string   `json:"kind"`
+	ChapterCount  int      `json:"chapterCount"`
+	FirstChapter  int      `json:"firstChapter"`
+	FirstProgress float64  `json:"firstProgress"`
+	Aliases       []string `json:"aliases"`
 }
 
 // characterGraphEdgeDTO 对应 CharacterGraphEdge。
 // RelLabel / Evidence 契约里是 nullable：空字符串输出为 null 更符合「共现边为空」的语义。
 type characterGraphEdgeDTO struct {
-	ID           string  `json:"id"`
-	From         string  `json:"from"`
-	To           string  `json:"to"`
-	RelType      string  `json:"relType"`
-	RelLabel     *string `json:"relLabel"`
-	Confidence   float64 `json:"confidence"`
-	FirstChapter int     `json:"firstChapter"`
-	Evidence     *string `json:"evidence"`
-	Source       string  `json:"source"`
+	ID            string  `json:"id"`
+	From          string  `json:"from"`
+	To            string  `json:"to"`
+	RelType       string  `json:"relType"`
+	RelLabel      *string `json:"relLabel"`
+	Confidence    float64 `json:"confidence"`
+	FirstChapter  int     `json:"firstChapter"`
+	FirstProgress float64 `json:"firstProgress"`
+	Evidence      *string `json:"evidence"`
+	Source        string  `json:"source"`
 }
 
 // characterGraphDTO 对应 CharacterGraph。
 type characterGraphDTO struct {
-	BookID     string                  `json:"bookId"`
-	MaxChapter int                     `json:"maxChapter"`
-	Nodes      []characterGraphNodeDTO `json:"nodes"`
-	Edges      []characterGraphEdgeDTO `json:"edges"`
+	BookID      string                  `json:"bookId"`
+	MaxChapter  int                     `json:"maxChapter"`
+	MaxProgress *float64                `json:"maxProgress,omitempty"`
+	Nodes       []characterGraphNodeDTO `json:"nodes"`
+	Edges       []characterGraphEdgeDTO `json:"edges"`
 }
 
 // handleGetCharacterGraph 是 GET /v1/books/{bookId}/character-graph?maxChapter=N。
@@ -64,18 +67,36 @@ func (s *Server) handleGetCharacterGraph(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// maxChapter 必填（契约 required: true）：缺省即无法判定防剧透边界，
-	// 给一个「默认全书」的缺省值等于主动剧透，必须拒绝。
+	// 优先支持 maxProgress（0.0..1.0，全书阅读进度，与书籍目录结构彻底解耦）；
+	// 若未传 maxProgress 则向后兼容 maxChapter；两者都缺时拒绝（缺省等于主动剧透）。
+	rawProgress := strings.TrimSpace(r.URL.Query().Get("maxProgress"))
 	rawMax := strings.TrimSpace(r.URL.Query().Get("maxChapter"))
-	if rawMax == "" {
+
+	var (
+		useProgress bool
+		maxProgress float64
+		maxChapter  int
+	)
+	if rawProgress != "" {
+		v, err := strconv.ParseFloat(rawProgress, 64)
+		if err != nil || v < 0 || v > 1 {
+			writeError(w, http.StatusBadRequest, codeInvalidRequest,
+				"maxProgress must be a number between 0 and 1", nil)
+			return
+		}
+		useProgress = true
+		maxProgress = v
+	} else if rawMax != "" {
+		v, err := strconv.Atoi(rawMax)
+		if err != nil || v < 0 {
+			writeError(w, http.StatusBadRequest, codeInvalidRequest,
+				"maxChapter must be a non-negative integer", nil)
+			return
+		}
+		maxChapter = v
+	} else {
 		writeError(w, http.StatusBadRequest, codeInvalidRequest,
-			"maxChapter is required (reader's current chapter, 0-based)", nil)
-		return
-	}
-	maxChapter, err := strconv.Atoi(rawMax)
-	if err != nil || maxChapter < 0 {
-		writeError(w, http.StatusBadRequest, codeInvalidRequest,
-			"maxChapter must be a non-negative integer", nil)
+			"maxProgress (0..1) or maxChapter (>=0) is required", nil)
 		return
 	}
 
@@ -85,12 +106,25 @@ func (s *Server) handleGetCharacterGraph(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	graph, err := s.store.GetCharacterGraph(r.Context(), bookID, maxChapter)
+	var (
+		graph store.CharacterGraph
+		err   error
+	)
+	if useProgress {
+		graph, err = s.store.GetCharacterGraphByProgress(r.Context(), bookID, maxProgress)
+	} else {
+		graph, err = s.store.GetCharacterGraph(r.Context(), bookID, maxChapter)
+	}
 	if err != nil {
 		writeStoreError(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, toCharacterGraphDTO(bookID, maxChapter, graph))
+	var maxProgressPtr *float64
+	if useProgress {
+		p := maxProgress
+		maxProgressPtr = &p
+	}
+	writeJSON(w, http.StatusOK, toCharacterGraphDTO(bookID, maxChapter, maxProgressPtr, graph))
 }
 
 // toCharacterGraphDTO 把 store 层结果映射成契约 DTO。
@@ -99,7 +133,7 @@ func (s *Server) handleGetCharacterGraph(w http.ResponseWriter, r *http.Request)
 //  1. Nodes/Edges 永远是非 nil 切片：契约要求空图谱输出 [] 而不是 null；
 //  2. RelLabel/Evidence 空字符串转 nil：契约里它们是 nullable，
 //     共现边没有文案与证据，输出 null 比 "" 更准确地表达「没有」。
-func toCharacterGraphDTO(bookID string, maxChapter int, g store.CharacterGraph) characterGraphDTO {
+func toCharacterGraphDTO(bookID string, maxChapter int, maxProgress *float64, g store.CharacterGraph) characterGraphDTO {
 	nodes := make([]characterGraphNodeDTO, 0, len(g.Nodes))
 	for _, n := range g.Nodes {
 		aliases := n.Aliases
@@ -107,12 +141,13 @@ func toCharacterGraphDTO(bookID string, maxChapter int, g store.CharacterGraph) 
 			aliases = []string{}
 		}
 		nodes = append(nodes, characterGraphNodeDTO{
-			ID:           n.ID,
-			Canonical:    n.Canonical,
-			Kind:         n.Kind,
-			ChapterCount: n.ChapterCount,
-			FirstChapter: n.FirstChapter,
-			Aliases:      aliases,
+			ID:            n.ID,
+			Canonical:     n.Canonical,
+			Kind:          n.Kind,
+			ChapterCount:  n.ChapterCount,
+			FirstChapter:  n.FirstChapter,
+			FirstProgress: n.FirstProgress,
+			Aliases:       aliases,
 		})
 	}
 	edges := make([]characterGraphEdgeDTO, 0, len(g.Edges))
@@ -127,21 +162,23 @@ func toCharacterGraphDTO(bookID string, maxChapter int, g store.CharacterGraph) 
 			evidence = &v
 		}
 		edges = append(edges, characterGraphEdgeDTO{
-			ID:           e.ID,
-			From:         e.FromEntity,
-			To:           e.ToEntity,
-			RelType:      e.RelType,
-			RelLabel:     relLabel,
-			Confidence:   e.Confidence,
-			FirstChapter: e.FirstChapter,
-			Evidence:     evidence,
-			Source:       e.Source,
+			ID:            e.ID,
+			From:          e.FromEntity,
+			To:            e.ToEntity,
+			RelType:       e.RelType,
+			RelLabel:      relLabel,
+			Confidence:    e.Confidence,
+			FirstChapter:  e.FirstChapter,
+			FirstProgress: e.FirstProgress,
+			Evidence:      evidence,
+			Source:        e.Source,
 		})
 	}
 	return characterGraphDTO{
-		BookID:     bookID,
-		MaxChapter: maxChapter,
-		Nodes:      nodes,
-		Edges:      edges,
+		BookID:      bookID,
+		MaxChapter:  maxChapter,
+		MaxProgress: maxProgress,
+		Nodes:       nodes,
+		Edges:       edges,
 	}
 }

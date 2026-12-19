@@ -106,3 +106,19 @@ declare module 'foliate-js/paginator.js' {
   // 只为副作用（customElements.define('foliate-paginator')）而 import。
   export {}
 }
+
+declare module 'foliate-js/dict.js' {
+  export interface StarDictHit {
+    word: string
+    data: Array<[string, string]>
+  }
+  export class StarDict {
+    ifo?: Record<string, string>
+    loadIfo(file: File | Blob): Promise<void>
+    loadIdx(file: File | Blob): Promise<void>
+    loadDict(file: File | Blob, inflate?: (data: Uint8Array) => Uint8Array | Promise<Uint8Array>): Promise<void>
+    loadSyn(file: File | Blob): Promise<void>
+    lookup(query: string): Promise<StarDictHit[]>
+    synonyms(query: string): Promise<StarDictHit[]>
+  }
+}

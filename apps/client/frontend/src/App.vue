@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { useRoute, RouterView } from 'vue-router'
 import AppShell from './app/layouts/AppShell.vue'
 import ReaderLayout from './app/layouts/ReaderLayout.vue'
+import CommandPaletteModal from './features/command-palette/CommandPaletteModal.vue'
 
 const route = useRoute()
 
@@ -15,4 +16,5 @@ const isStandaloneWindow = computed(() => route.name === 'character-graph')
   <ReaderLayout v-if="isReader" />
   <RouterView v-else-if="isStandaloneWindow" />
   <AppShell v-else />
+  <CommandPaletteModal v-if="!isStandaloneWindow" />
 </template>

@@ -64,25 +64,39 @@ func (w *Worker) runCooccur(ctx context.Context, bookID string) (int, error) {
 //     同一输入永远产生同一输出，重跑幂等（ReplaceCooccurRelations 整体替换后
 //     表内容完全一致，测试也可直接断言）。
 func buildCooccurRelations(mentions []store.Mention) []store.Relation {
-	// 1. 按章分组：chapter -> entityID -> 本章出现的段落号列表。
-	byChapter := map[int]map[string][]int{}
+	// 1. 按章分组：chapter -> entityID -> 本章出现的段落号列表与最早进度。
+	type entInChapter struct {
+		paras       []int
+		minProgress float64
+		hasProgress bool
+	}
+	byChapter := map[int]map[string]*entInChapter{}
 	for _, m := range mentions {
 		if m.EntityID == nil {
 			continue
 		}
 		perEnt, ok := byChapter[m.ChapterIndex]
 		if !ok {
-			perEnt = map[string][]int{}
+			perEnt = map[string]*entInChapter{}
 			byChapter[m.ChapterIndex] = perEnt
 		}
-		perEnt[*m.EntityID] = append(perEnt[*m.EntityID], m.ParaIndex)
+		entry, ok := perEnt[*m.EntityID]
+		if !ok {
+			entry = &entInChapter{minProgress: m.BookProgress, hasProgress: true}
+			perEnt[*m.EntityID] = entry
+		}
+		entry.paras = append(entry.paras, m.ParaIndex)
+		if m.BookProgress < entry.minProgress {
+			entry.minProgress = m.BookProgress
+		}
 	}
 
-	// 2. 同章两两配对，累计共现章数、近距共现章数与首共现章。
+	// 2. 同章两两配对，累计共现章数、近距共现章数、首共现章与首共现全书进度。
 	type acc struct {
-		count        int
-		nearCount    int
-		firstChapter int
+		count         int
+		nearCount     int
+		firstChapter  int
+		firstProgress float64
 	}
 	pairs := map[cooccurPair]*acc{}
 	for chapter, perEnt := range byChapter {
@@ -97,17 +111,25 @@ func buildCooccurRelations(mentions []store.Mention) []store.Relation {
 		for i := 0; i < len(ids); i++ {
 			for j := i + 1; j < len(ids); j++ {
 				p := cooccurPair{a: ids[i], b: ids[j]}
+				// 两人首次同章共现时的进度 = 两人中较晚在当前章出场者的进度（此时读者才看到两人同台）。
+				pairProg := perEnt[ids[i]].minProgress
+				if perEnt[ids[j]].minProgress > pairProg {
+					pairProg = perEnt[ids[j]].minProgress
+				}
 				a, ok := pairs[p]
 				if !ok {
-					a = &acc{firstChapter: chapter}
+					a = &acc{firstChapter: chapter, firstProgress: pairProg}
 					pairs[p] = a
 				}
 				a.count++
-				if hasNearParagraph(perEnt[ids[i]], perEnt[ids[j]], cooccurNearParaWindow) {
+				if hasNearParagraph(perEnt[ids[i]].paras, perEnt[ids[j]].paras, cooccurNearParaWindow) {
 					a.nearCount++
 				}
 				if chapter < a.firstChapter {
 					a.firstChapter = chapter
+				}
+				if pairProg < a.firstProgress {
+					a.firstProgress = pairProg
 				}
 			}
 		}
@@ -123,12 +145,13 @@ func buildCooccurRelations(mentions []store.Mention) []store.Relation {
 			conf = cooccurMaxConfidence
 		}
 		relations = append(relations, store.Relation{
-			FromEntity:   p.a,
-			ToEntity:     p.b,
-			RelType:      "cooccur",
-			Confidence:   conf,
-			FirstChapter: a.firstChapter,
-			Source:       "cooccur",
+			FromEntity:    p.a,
+			ToEntity:      p.b,
+			RelType:       "cooccur",
+			Confidence:    conf,
+			FirstChapter:  a.firstChapter,
+			FirstProgress: a.firstProgress,
+			Source:        "cooccur",
 		})
 	}
 	sort.Slice(relations, func(i, j int) bool {

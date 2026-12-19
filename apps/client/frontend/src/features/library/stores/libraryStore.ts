@@ -4,7 +4,7 @@ import { usePlatform, type BookRecord } from '@/platform'
 import { getApi } from '@/api'
 import { ApiError } from '@/api/client'
 import type { BookCreate, BookDto } from '@/api/contract'
-import { getRememberedBook, sha256Hex } from '@/reader/bookSession'
+import { contentId, getRememberedBook, rememberLocalFile, sha256Hex } from '@/reader/bookSession'
 import { detectBookFormat } from '@/reader/format'
 import { useAuthStore } from '@/stores/auth'
 
@@ -164,6 +164,18 @@ export const useLibraryStore = defineStore('library', () => {
   const platform = usePlatform()
   const auth = useAuthStore()
 
+  /** 读取设置中的「导入后自动后台静默上传」开关（不引入 settings/i18n 依赖，遵守 store 不耦合 i18n 原则）。 */
+  function isAutoUploadEnabled(): boolean {
+    try {
+      const raw = localStorage.getItem('hpf.settings.v1')
+      if (!raw) return false
+      const parsed = JSON.parse(raw) as { autoUploadOnImport?: unknown }
+      return parsed?.autoUploadOnImport === true
+    } catch {
+      return false
+    }
+  }
+
   const books = shallowRef<BookRecord[]>([])
   const loading = ref(false)
   const error = ref<string | null>(null)
@@ -245,6 +257,16 @@ export const useLibraryStore = defineStore('library', () => {
     }
   }
 
+  /** 导入后静默自动上传（仅当用户开启开关且已登录时触发，不打断当前操作）。 */
+  function maybeAutoUpload(book: BookRecord): void {
+    if (!isAutoUploadEnabled() || !auth.isAuthenticated) return
+    const norm = normalizeContentHash(book.contentHash)
+    if (norm && cloudBooks.value.some((c) => hasCloudFile(c) && normalizeContentHash(c.contentHash) === norm)) {
+      return
+    }
+    void uploadToCloud(book)
+  }
+
   async function importBook(): Promise<BookRecord | null> {
     loading.value = true
     error.value = null
@@ -252,6 +274,7 @@ export const useLibraryStore = defineStore('library', () => {
       const result = await platform.files.importBookFromDialog()
       if (!result) return null
       await refresh()
+      maybeAutoUpload(result.book)
       return result.book
     } catch (cause) {
       error.value = cause instanceof Error ? cause.message : String(cause)
@@ -260,6 +283,42 @@ export const useLibraryStore = defineStore('library', () => {
       loading.value = false
     }
   }
+
+  /**
+   * 拖拽文件入库：
+   * - 桌面端（library.local）：真正持久化写入本地书库，避免重启丢失；
+   * - Web 端：写入会话内存（bookSession）并加入书库视图；
+   * - 若开启「导入后自动静默上传」且已登录，立即后台静默上云。
+   */
+  async function importDroppedFile(file: File): Promise<BookRecord | null> {
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    if (bytes.byteLength === 0) return null
+
+    if (platform.capabilities.includes('library.local')) {
+      const record = await platform.library.importBookBytes({
+        name: file.name,
+        bytes,
+      })
+      await refresh()
+      maybeAutoUpload(record)
+      return record
+    }
+
+    const id = await contentId(bytes)
+    const payload = rememberLocalFile({ id, name: file.name, bytes, sizeBytes: bytes.byteLength })
+    registerSessionBook(payload.book)
+    maybeAutoUpload(payload.book)
+    return payload.book
+  }
+
+  // 订阅桌面端书库变更事件（如 Watch Folder 自动入库、内置浏览器下载入库），自动刷新列表并按需静默上云。
+  platform.library.onChanged((bookId) => {
+    void refresh().then(() => {
+      if (!bookId) return
+      const added = books.value.find((b) => b.id === bookId)
+      if (added) maybeAutoUpload(added)
+    })
+  })
 
   async function removeBook(bookId: string): Promise<void> {
     await platform.library.deleteBook(bookId)
@@ -653,6 +712,7 @@ export const useLibraryStore = defineStore('library', () => {
     registerSessionBook,
     refresh,
     importBook,
+    importDroppedFile,
     removeBook,
     localHasHash,
     localBookByHash,

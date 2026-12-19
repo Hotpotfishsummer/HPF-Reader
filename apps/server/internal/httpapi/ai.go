@@ -261,7 +261,7 @@ func (s *Server) handleCreateAIJob(w http.ResponseWriter, r *http.Request) {
 	}
 	if !validAIJobKind(req.Kind) {
 		writeError(w, http.StatusBadRequest, codeInvalidRequest, "invalid kind", map[string]any{
-			"allowed": []string{"entity_normalize", "book_translate", "summarize"},
+			"allowed": []string{"entity_normalize", "book_translate", "book_index", "summarize"},
 		})
 		return
 	}
@@ -293,25 +293,30 @@ func (s *Server) handleCreateAIJob(w http.ResponseWriter, r *http.Request) {
 	// 全站预算必须在入队前查：否则多账号可以把无数个任务塞进队列，
 	// 每个任务都是「已经答应了用户会跑」的承诺，等到 worker 才发现超额时
 	// 用户已经在等结果了（而且队列里的任务会一直堆到下个月）。
-	if err := s.checkGlobalAIBudget(r.Context()); err != nil {
-		writeQuotaExceeded(w, err)
-		return
-	}
-	const jobReserveTokens = 100000 // 约一本中等篇幅书的入场估计，块级结算会修正
-	if _, err := s.store.Reserve(r.Context(), claims.UserID, jobReserveTokens); err != nil {
-		var qe *store.ErrQuotaExceeded
-		if errors.As(err, &qe) {
+	// book_index 不调用任何 LLM，不消耗配额。
+	var reservedTokens int64
+	if req.Kind != "book_index" {
+		if err := s.checkGlobalAIBudget(r.Context()); err != nil {
 			writeQuotaExceeded(w, err)
 			return
 		}
-		writeStoreError(w, err)
-		return
+		const jobReserveTokens = 100000 // 约一本中等篇幅书的入场估计，块级结算会修正
+		if _, err := s.store.Reserve(r.Context(), claims.UserID, jobReserveTokens); err != nil {
+			var qe *store.ErrQuotaExceeded
+			if errors.As(err, &qe) {
+				writeQuotaExceeded(w, err)
+				return
+			}
+			writeStoreError(w, err)
+			return
+		}
+		reservedTokens = jobReserveTokens
 	}
 
 	job, err := s.store.CreateAIJob(r.Context(), claims.UserID, req.BookID, req.Kind, req.Options)
 	if err != nil {
 		// 入队失败要把预扣退回去，否则用户额度被占着却没有任何任务。
-		s.releaseReservation(r, claims.UserID, jobReserveTokens)
+		s.releaseReservation(r, claims.UserID, reservedTokens)
 		writeStoreError(w, err)
 		return
 	}
@@ -421,7 +426,7 @@ func toAIJobDTO(j store.AIJob) aiJobDTO {
 
 func validAIJobKind(k string) bool {
 	switch k {
-	case "entity_normalize", "book_translate", "summarize":
+	case "entity_normalize", "book_translate", "book_index", "summarize":
 		return true
 	}
 	return false

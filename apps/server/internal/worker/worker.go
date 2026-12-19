@@ -210,6 +210,14 @@ func (w *Worker) process(ctx context.Context, job store.AIJob) {
 			log.Info("worker shutting down; leaving job running for resume")
 			return
 		}
+	case "book_index":
+		var res bookIndexResult
+		res, err = w.runBookIndex(ctx, job)
+		result = res
+		if errors.Is(err, context.Canceled) {
+			log.Info("worker shutting down; leaving job running for resume")
+			return
+		}
 	case "summarize":
 		var res summarizeResult
 		res, err = w.runSummarize(ctx, job)

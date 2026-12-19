@@ -681,12 +681,20 @@ paths:
         <0.5 仅共现（默认不展示，客户端可在「可能相关」区列出）。
       parameters:
         - { name: bookId, in: path, required: true, schema: { type: string, format: uuid } }
+        - name: maxProgress
+          in: query
+          required: false
+          description: |
+            读者当前的全书阅读进度（0.0 ~ 1.0，优先使用）。
+            按全书正文字符占比过滤，完全不依赖书籍目录/分章结构。
+            与 maxChapter 至少提供一个。
+          schema: { type: number, minimum: 0, maximum: 1 }
         - name: maxChapter
           in: query
-          required: true
+          required: false
           description: |
-            读者当前读到的章节序号（从 0 开始，与 booktext 的 Chapter.Index 一致）。
-            只返回该章及之前已揭示的节点与边。**必填**：缺省即无法判定防剧透边界。
+            向后兼容参数：读者当前读到的章节序号（从 0 开始，与 booktext 的 Chapter.Index 一致）。
+            当未提供 maxProgress 时生效。
           schema: { type: integer, minimum: 0 }
       responses:
         '200':
@@ -701,6 +709,100 @@ paths:
               schema: { $ref: '#/components/schemas/Error' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/books/{bookId}/index:
+    parameters:
+      - { name: bookId, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [ai]
+      summary: 查询正文段落索引状态
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookIndexStatus' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /v1/books/{bookId}/ask:
+    parameters:
+      - { name: bookId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [ai]
+      summary: 防剧透 AI 问书（SSE）
+      description: |
+        基于读者当前已读进度（`maxProgress`）检索相关原文片段并流式作答。
+        若该书尚未建立正文段落索引，自动入队 `book_index` 后台任务并返回 `409 index_required`。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AskBookRequest' }
+      responses:
+        '200':
+          description: text/event-stream（sources -> delta -> done/error）
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: 正文索引尚未就绪，details.jobId 为已自动入队的 book_index 任务
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: 配额耗尽
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuotaExceededError' }
+        '503':
+          description: AI 网关未配置
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /v1/books/{bookId}/recap:
+    parameters:
+      - { name: bookId, in: path, required: true, schema: { type: string, format: uuid } }
+    post:
+      tags: [ai]
+      summary: 前情提要（Previously On...，SSE）
+      description: |
+        基于当前进度之前最近若干章的正文片段与活跃人物，流式生成简短前情提要。
+        索引未就绪时自动入队 `book_index` 并返回 `409 index_required`。
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecapBookRequest' }
+      responses:
+        '200':
+          description: text/event-stream（meta -> delta -> done/error）
+          content:
+            text/event-stream:
+              schema: { type: string }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409':
+          description: 正文索引尚未就绪
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '429':
+          description: 配额耗尽
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/QuotaExceededError' }
+        '503':
+          description: AI 网关未配置
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
 
 components:
   securitySchemes:
@@ -821,7 +923,12 @@ components:
         canonical: { type: string, description: 展示名（归一化后的主写法） }
         kind: { type: string, enum: [person, place, org, term] }
         chapterCount: { type: integer, description: 出场章数（用于节点大小/排序） }
-        firstChapter: { type: integer, description: 首次出场章节序号（防剧透过滤的依据） }
+        firstChapter: { type: integer, description: 首次出场章节序号（向后兼容） }
+        firstProgress:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: 首次出场的全书正文进度占比（0.0..1.0，与目录结构解耦）
         aliases:
           type: array
           items: { type: string }
@@ -847,7 +954,12 @@ components:
           minimum: 0
           maximum: 1
           description: 置信度。≥0.85 高置信，0.5–0.85 推测，<0.5 仅共现。
-        firstChapter: { type: integer, description: 该关系首次可知的章节序号（防剧透过滤的依据） }
+        firstChapter: { type: integer, description: 该关系首次可知的章节序号（向后兼容） }
+        firstProgress:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: 该关系首次可知的全书正文进度占比（0.0..1.0，防剧透过滤主依据）
         evidence: { type: string, nullable: true, description: 证据片段（可跳原文的坐标或引文） }
         source:
           type: string
@@ -863,6 +975,11 @@ components:
       properties:
         bookId: { type: string, format: uuid }
         maxChapter: { type: integer, description: 本次过滤所用的进度章节（回显） }
+        maxProgress:
+          type: number
+          minimum: 0
+          maximum: 1
+          description: 本次过滤所用的全书阅读进度（0.0..1.0，使用 maxProgress 查询时回显）
         nodes:
           type: array
           items: { $ref: '#/components/schemas/CharacterGraphNode' }
@@ -1134,11 +1251,61 @@ components:
         bookId: { type: string, nullable: true }
         context: { type: string, nullable: true, description: 上文片段，用于保持术语一致 }
 
+    BookIndexStatus:
+      type: object
+      required: [bookId, ready, passageCount, supported]
+      properties:
+        bookId: { type: string, format: uuid }
+        ready: { type: boolean }
+        passageCount: { type: integer }
+        supported: { type: boolean }
+        unsupportedReason: { type: string, nullable: true }
+        activeJobId: { type: string, format: uuid, nullable: true }
+
+    AskHistoryTurn:
+      type: object
+      required: [role, content]
+      properties:
+        role: { type: string, enum: [user, assistant] }
+        content: { type: string }
+
+    AskSource:
+      type: object
+      required: [n, passageIndex, chapterIndex, chapterTitle, progressStart, progressEnd, snippet]
+      properties:
+        n: { type: integer }
+        passageIndex: { type: integer }
+        chapterIndex: { type: integer }
+        chapterTitle: { type: string }
+        progressStart: { type: number }
+        progressEnd: { type: number }
+        snippet: { type: string }
+
+    AskBookRequest:
+      type: object
+      required: [question, maxProgress]
+      properties:
+        question: { type: string, minLength: 1, maxLength: 2000 }
+        maxProgress: { type: number, minimum: 0, maximum: 1 }
+        history:
+          type: array
+          items: { $ref: '#/components/schemas/AskHistoryTurn' }
+        lang: { type: string, nullable: true }
+        model: { type: string, nullable: true }
+
+    RecapBookRequest:
+      type: object
+      required: [maxProgress]
+      properties:
+        maxProgress: { type: number, minimum: 0, maximum: 1 }
+        lang: { type: string, nullable: true }
+        model: { type: string, nullable: true }
+
     AiJobCreate:
       type: object
       required: [kind, bookId]
       properties:
-        kind: { type: string, enum: [entity_normalize, book_translate, summarize] }
+        kind: { type: string, enum: [entity_normalize, book_translate, book_index, summarize] }
         bookId: { type: string, format: uuid }
         options: { type: object, additionalProperties: true }
 
@@ -1147,7 +1314,7 @@ components:
       required: [id, kind, status]
       properties:
         id: { type: string, format: uuid }
-        kind: { type: string, enum: [entity_normalize, book_translate, summarize] }
+        kind: { type: string, enum: [entity_normalize, book_translate, book_index, summarize] }
         status:
           type: string
           enum: [queued, running, succeeded, failed, canceled, paused]

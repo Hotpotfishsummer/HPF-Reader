@@ -10,7 +10,13 @@ import { useProxyStore } from '@/stores/proxy'
 import { useServerStore } from '@/stores/server'
 import { useAuthModal } from '@/features/auth/useAuthModal'
 import PageTurnSettings from './PageTurnSettings.vue'
-import { Check, Cloud, Globe, HardDrive, MousePointerClick, Palette, Search } from 'lucide-vue-next'
+import {
+  clearOfflineDicts,
+  hydrateOfflineDicts,
+  importStarDictFiles,
+  loadedDictionaries,
+} from '@/reader/offlineDict'
+import { Check, Cloud, FolderSync, Globe, HardDrive, MousePointerClick, Palette, RefreshCw, Search } from 'lucide-vue-next'
 
 const { t } = useI18n()
 const platform = usePlatform()
@@ -71,9 +77,96 @@ const proxyForm = ref({
   port: 7890,
 })
 const proxySaveSuccess = ref(false)
+const dictImportError = ref('')
+const dictImporting = ref(false)
+
+// ---- 本地监听文件夹（Watch Folder，桌面端） ----
+const watchFolderPath = ref('')
+const watchFolderEnabled = ref(false)
+const watchFolderBusy = ref(false)
+const watchFolderMessage = ref('')
+const watchFolderError = ref('')
+const supportsWatchFolder = computed(() => typeof platform.library.getWatchFolder === 'function')
+
+async function loadWatchFolder(): Promise<void> {
+  if (!platform.library.getWatchFolder) return
+  try {
+    const cfg = await platform.library.getWatchFolder()
+    watchFolderPath.value = cfg.path
+    watchFolderEnabled.value = cfg.enabled
+  } catch {
+    // 忽略
+  }
+}
+
+async function handleSelectWatchFolder(): Promise<void> {
+  if (!platform.library.selectWatchFolder || !platform.library.setWatchFolder) return
+  watchFolderError.value = ''
+  watchFolderMessage.value = ''
+  try {
+    const picked = await platform.library.selectWatchFolder()
+    if (!picked) return
+    const cfg = await platform.library.setWatchFolder(picked, true)
+    watchFolderPath.value = cfg.path
+    watchFolderEnabled.value = cfg.enabled
+    watchFolderMessage.value = t('settings.watchFolderSaved')
+  } catch (err) {
+    watchFolderError.value = err instanceof Error ? err.message : String(err)
+  }
+}
+
+async function handleToggleWatchFolder(next: boolean): Promise<void> {
+  if (!platform.library.setWatchFolder) return
+  watchFolderError.value = ''
+  watchFolderMessage.value = ''
+  try {
+    const cfg = await platform.library.setWatchFolder(watchFolderPath.value, next)
+    watchFolderPath.value = cfg.path
+    watchFolderEnabled.value = cfg.enabled
+  } catch (err) {
+    watchFolderError.value = err instanceof Error ? err.message : String(err)
+  }
+}
+
+async function handleScanWatchFolderNow(): Promise<void> {
+  if (!platform.library.scanWatchFolderNow || watchFolderBusy.value) return
+  watchFolderBusy.value = true
+  watchFolderError.value = ''
+  watchFolderMessage.value = ''
+  try {
+    const n = await platform.library.scanWatchFolderNow()
+    watchFolderMessage.value = n > 0 ? t('settings.watchFolderImported', { n }) : t('settings.watchFolderNoNew')
+  } catch (err) {
+    watchFolderError.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    watchFolderBusy.value = false
+  }
+}
+
+async function handleImportDict(event: Event): Promise<void> {
+  const input = event.target as HTMLInputElement
+  if (!input.files || input.files.length === 0) return
+  dictImportError.value = ''
+  dictImporting.value = true
+  try {
+    await importStarDictFiles(input.files)
+  } catch (err) {
+    dictImportError.value = err instanceof Error ? err.message : String(err)
+  } finally {
+    dictImporting.value = false
+    input.value = ''
+  }
+}
+
+async function handleClearDicts(): Promise<void> {
+  dictImportError.value = ''
+  await clearOfflineDicts()
+}
 
 const info = ref<AppInfo | null>(null)
 onMounted(async () => {
+  void hydrateOfflineDicts()
+  void loadWatchFolder()
   try {
     info.value = await platform.system.info()
   } catch {
@@ -519,6 +612,70 @@ async function handleOpenDataDir() {
               {{ auth.sessionExpired ? t('settings.syncExpiredHint') : t('settings.syncNeedLogin') }}
             </span>
           </div>
+
+          <!-- 导入后自动后台静默上传开关 -->
+          <div class="border-t border-[var(--color-border-subtle)] pt-3">
+            <label class="flex cursor-pointer items-center justify-between gap-4">
+              <div>
+                <div class="font-medium text-[var(--color-text-primary)]">{{ t('settings.autoUploadTitle') }}</div>
+                <div class="mt-0.5 text-xs text-[var(--color-text-secondary)]">{{ t('settings.autoUploadDesc') }}</div>
+              </div>
+              <input
+                data-testid="toggle-auto-upload"
+                type="checkbox"
+                :checked="settings.autoUploadOnImport"
+                class="h-4 w-4 accent-[var(--color-accent)]"
+                @change="settings.setAutoUploadOnImport(($event.target as HTMLInputElement).checked)"
+              />
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- 本地监听文件夹（Watch Folder，桌面端） -->
+      <div v-if="supportsWatchFolder" v-show="activeCategory === 'system'">
+        <h2 class="mb-3 flex items-center gap-1.5 text-sm font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">
+          <FolderSync class="h-4 w-4" aria-hidden="true" />
+          <span>{{ t('settings.watchFolderTitle') }}</span>
+        </h2>
+        <div class="space-y-3 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-4 text-sm">
+          <p class="text-xs text-[var(--color-text-secondary)]">{{ t('settings.watchFolderDesc') }}</p>
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="min-w-0 flex-1 rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-sunken)] px-3 py-1.5 font-mono text-xs text-[var(--color-text-primary)] truncate">
+              {{ watchFolderPath || t('settings.watchFolderUnset') }}
+            </div>
+            <button
+              type="button"
+              data-testid="watch-folder-pick"
+              class="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-xs font-medium hover:border-[var(--color-accent)] hover:text-[var(--color-accent)] transition"
+              @click="handleSelectWatchFolder"
+            >
+              {{ t('settings.watchFolderPick') }}
+            </button>
+            <button
+              v-if="watchFolderPath"
+              type="button"
+              data-testid="watch-folder-scan"
+              class="inline-flex items-center gap-1 rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-xs font-medium hover:border-[var(--color-accent)] hover:text-[var(--color-accent)] transition disabled:opacity-50"
+              :disabled="watchFolderBusy"
+              @click="handleScanWatchFolderNow"
+            >
+              <RefreshCw class="h-3.5 w-3.5" :class="watchFolderBusy ? 'animate-spin' : ''" aria-hidden="true" />
+              <span>{{ t('settings.watchFolderScanNow') }}</span>
+            </button>
+          </div>
+          <label v-if="watchFolderPath" class="flex cursor-pointer items-center justify-between gap-4 pt-1">
+            <span class="text-xs font-medium text-[var(--color-text-primary)]">{{ t('settings.watchFolderEnable') }}</span>
+            <input
+              data-testid="watch-folder-toggle"
+              type="checkbox"
+              :checked="watchFolderEnabled"
+              class="h-4 w-4 accent-[var(--color-accent)]"
+              @change="handleToggleWatchFolder(($event.target as HTMLInputElement).checked)"
+            />
+          </label>
+          <p v-if="watchFolderMessage" class="text-xs text-success-fg">{{ watchFolderMessage }}</p>
+          <p v-if="watchFolderError" class="text-xs text-danger-fg">{{ watchFolderError }}</p>
         </div>
       </div>
 
@@ -699,16 +856,60 @@ async function handleOpenDataDir() {
         </div>
       </div>
 
-      <div v-show="activeCategory === 'system'">
-        <h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">
-          {{ t('settings.about') }}
-        </h2>
-        <dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-4 text-sm">
-          <dt class="text-[var(--color-text-secondary)]">{{ t('settings.platform') }}</dt>
-          <dd>{{ info?.platform ?? '—' }}（{{ platform.kind }}）</dd>
-          <dt class="text-[var(--color-text-secondary)]">{{ t('settings.version') }}</dt>
-          <dd>{{ info?.version ?? '—' }}</dd>
-        </dl>
+      <div v-show="activeCategory === 'system'" class="space-y-6">
+        <div>
+          <h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">
+            {{ t('reader.offlineDictTitle') }}
+          </h2>
+          <div class="space-y-3 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-4 text-sm">
+            <p class="text-xs text-[var(--color-text-secondary)]">
+              {{ t('reader.offlineDictImportHint') }}
+            </p>
+            <div class="flex flex-wrap items-center gap-2">
+              <label class="inline-flex cursor-pointer items-center rounded-lg bg-[var(--color-accent)] px-3 py-1.5 text-xs font-medium text-[var(--color-accent-contrast)] hover:opacity-90">
+                <span>{{ dictImporting ? '…' : t('reader.offlineDictManage') }}</span>
+                <input
+                  type="file"
+                  multiple
+                  accept=".ifo,.idx,.dict,.dz,.syn"
+                  class="hidden"
+                  @change="handleImportDict"
+                />
+              </label>
+              <button
+                v-if="loadedDictionaries.length > 0"
+                type="button"
+                class="rounded-lg border border-[var(--color-border-subtle)] px-3 py-1.5 text-xs text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]"
+                @click="handleClearDicts"
+              >
+                {{ t('reader.offlineDictClear') }}
+              </button>
+            </div>
+            <p v-if="dictImportError" class="text-xs text-red-500">{{ dictImportError }}</p>
+            <ul v-if="loadedDictionaries.length > 0" class="space-y-1 border-t border-[var(--color-border-subtle)] pt-2 text-xs">
+              <li
+                v-for="d in loadedDictionaries"
+                :key="d.id"
+                class="flex items-center justify-between text-[var(--color-text-primary)]"
+              >
+                <span class="font-medium">{{ d.name }}</span>
+                <span class="tabular-nums text-[var(--color-text-tertiary)]">{{ d.wordCount }} 词条</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <div>
+          <h2 class="mb-3 text-sm font-semibold uppercase tracking-wide text-[var(--color-text-secondary)]">
+            {{ t('settings.about') }}
+          </h2>
+          <dl class="grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 rounded-xl border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-4 text-sm">
+            <dt class="text-[var(--color-text-secondary)]">{{ t('settings.platform') }}</dt>
+            <dd>{{ info?.platform ?? '—' }}（{{ platform.kind }}）</dd>
+            <dt class="text-[var(--color-text-secondary)]">{{ t('settings.version') }}</dt>
+            <dd>{{ info?.version ?? '—' }}</dd>
+          </dl>
+        </div>
       </div>
       </div>
     </div>

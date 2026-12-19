@@ -7,9 +7,17 @@ import { useViewport } from '@/app/useViewport'
 import { contentId, rememberLocalFile } from '@/reader/bookSession'
 import { progressSnapshot } from '@/reader/progressStore'
 import BookCard from './components/BookCard.vue'
+import BookListRow from './components/BookListRow.vue'
+import BookMetaModal from './components/BookMetaModal.vue'
 import CloudSyncPanel from './components/CloudSyncPanel.vue'
-import { BookOpen, CloudUpload, Search, X } from 'lucide-vue-next'
+import { BookOpen, CloudUpload, LayoutGrid, List, Search, X } from 'lucide-vue-next'
 import { hasCloudFile, normalizeContentHash, useLibraryStore } from './stores/libraryStore'
+import {
+  useBookMetaStore,
+  type BookOrgMeta,
+  type LibrarySortKey,
+  type ReadingState,
+} from './stores/bookMetaStore'
 import { useAuthStore } from '@/stores/auth'
 import { openAuthModal } from '@/features/auth/useAuthModal'
 
@@ -18,6 +26,7 @@ const router = useRouter()
 const platform = usePlatform()
 const viewport = useViewport()
 const library = useLibraryStore()
+const bookMeta = useBookMetaStore()
 const auth = useAuthStore()
 
 function formatSize(bytes: number): string {
@@ -28,24 +37,82 @@ function formatSize(bytes: number): string {
 
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const dragActive = ref(false)
+let dragDepth = 0
 const localError = ref<string | null>(null)
 /** 本地缓存里的阅读百分比，用来在卡片上显示"读到哪了"。 */
 const localProgress = ref<Record<string, number>>({})
 /** 批量上传进行中（禁用按钮，防重复点击）。 */
 const bulkUploading = ref(false)
-/** 书库搜索词与来源视角（全部 / 本地 / 云端）。 */
+/** 书库搜索词、来源视角与组织筛选（状态 / 合集 / 标签）。 */
 const searchQuery = ref('')
 const libraryTab = ref<'all' | 'local' | 'cloud'>('all')
+const stateFilter = ref<'all' | ReadingState>('all')
+const collectionFilter = ref('')
+const tagFilter = ref('')
+const editingBook = ref<BookRecord | null>(null)
+const batchDropNotice = ref('')
+
+const STATE_FILTERS: Array<'all' | ReadingState> = ['all', 'reading', 'unread', 'finished', 'archived']
+const SORT_KEYS: LibrarySortKey[] = ['recent', 'progress', 'addedAt', 'title', 'author', 'rating']
 
 const filteredLocalBooks = computed<BookRecord[]>(() => {
   const q = searchQuery.value.trim().toLowerCase()
-  if (!q) return library.displayBooks
-  return library.displayBooks.filter(
-    (b) =>
-      b.title.toLowerCase().includes(q) ||
-      (b.author ?? '').toLowerCase().includes(q),
-  )
+  const filtered = library.displayBooks.filter((b) => {
+    const meta = bookMeta.getMeta(b.id)
+    const prog = localProgress.value[b.id] ?? 0
+    if (stateFilter.value !== 'all' && bookMeta.effectiveState(b.id, prog) !== stateFilter.value) {
+      return false
+    }
+    if (collectionFilter.value && !meta.collections.includes(collectionFilter.value)) {
+      return false
+    }
+    if (tagFilter.value && !meta.tags.includes(tagFilter.value)) {
+      return false
+    }
+    if (!q) return true
+    const title = bookMeta.effectiveTitle(b).toLowerCase()
+    const author = bookMeta.effectiveAuthor(b).toLowerCase()
+    const tagHit = meta.tags.some((t) => t.toLowerCase().includes(q))
+    const colHit = meta.collections.some((c) => c.toLowerCase().includes(q))
+    return title.includes(q) || author.includes(q) || tagHit || colHit
+  })
+
+  const key = bookMeta.sortBy
+  return [...filtered].sort((a, b) => {
+    const ma = bookMeta.getMeta(a.id)
+    const mb = bookMeta.getMeta(b.id)
+    const pa = localProgress.value[a.id] ?? 0
+    const pb = localProgress.value[b.id] ?? 0
+    switch (key) {
+      case 'recent': {
+        const ta = ma.lastOpenedAt ?? (Date.parse(a.addedAt) || 0)
+        const tb = mb.lastOpenedAt ?? (Date.parse(b.addedAt) || 0)
+        return tb - ta
+      }
+      case 'progress':
+        return pb - pa
+      case 'addedAt':
+        return (Date.parse(b.addedAt) || 0) - (Date.parse(a.addedAt) || 0)
+      case 'title':
+        return bookMeta.effectiveTitle(a).localeCompare(bookMeta.effectiveTitle(b))
+      case 'author':
+        return bookMeta.effectiveAuthor(a).localeCompare(bookMeta.effectiveAuthor(b))
+      case 'rating':
+        return (mb.rating ?? 0) - (ma.rating ?? 0)
+      default:
+        return 0
+    }
+  })
 })
+
+function saveBookMeta(patch: Partial<BookOrgMeta>): void {
+  const target = editingBook.value
+  if (!target) return
+  const cloud = library.cloudBooks.find(
+    (c) => normalizeContentHash(c.contentHash) === normalizeContentHash(target.contentHash),
+  )
+  bookMeta.updateMeta(target, patch, cloud?.id ?? null)
+}
 
 /** 最近在读的一本书（阅读进度在 1%..99% 优先，否则取任意 > 0% 的第一本）。 */
 const continueReadingBook = computed<BookRecord | null>(() => {
@@ -231,10 +298,62 @@ async function onFileInput(event: Event): Promise<void> {
   if (file) await openFile(file)
 }
 
+function onDragEnter(event: DragEvent): void {
+  if (!event.dataTransfer?.types?.includes('Files')) return
+  dragDepth += 1
+  dragActive.value = true
+}
+
+function onDragOver(event: DragEvent): void {
+  if (event.dataTransfer) {
+    event.dataTransfer.dropEffect = 'copy'
+  }
+  dragActive.value = true
+}
+
+function onDragLeave(): void {
+  dragDepth = Math.max(0, dragDepth - 1)
+  if (dragDepth === 0) {
+    dragActive.value = false
+  }
+}
+
 async function onDrop(event: DragEvent): Promise<void> {
+  dragDepth = 0
   dragActive.value = false
-  const file = event.dataTransfer?.files?.[0]
-  if (file) await openFile(file)
+  const files = Array.from(event.dataTransfer?.files ?? [])
+  if (files.length === 0) return
+  if (files.length === 1) {
+    localError.value = null
+    try {
+      const record = await library.importDroppedFile(files[0]!)
+      if (record) {
+        refreshLocalProgress()
+        await router.push(`/reader/${record.id}`)
+      }
+    } catch (error) {
+      localError.value = error instanceof Error ? error.message : String(error)
+    }
+    return
+  }
+  localError.value = null
+  batchDropNotice.value = ''
+  let imported = 0
+  for (const file of files) {
+    try {
+      const record = await library.importDroppedFile(file)
+      if (record) imported += 1
+    } catch {
+      // 单本失败跳过，不阻断批量导入
+    }
+  }
+  if (imported > 0) {
+    refreshLocalProgress()
+    batchDropNotice.value = t('library.batchDropDone', { n: imported })
+    setTimeout(() => {
+      batchDropNotice.value = ''
+    }, 4000)
+  }
 }
 
 function readingProgress(book: BookRecord): number {
@@ -249,11 +368,30 @@ const notice = computed(() => library.error ?? localError.value)
   <section
     data-testid="library"
     :data-orientation="viewport.orientation"
-    class="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8"
-    @dragover.prevent="dragActive = true"
-    @dragleave.prevent="dragActive = false"
+    class="relative mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8"
+    @dragenter.prevent="onDragEnter"
+    @dragover.prevent="onDragOver"
+    @dragleave.prevent="onDragLeave"
     @drop.prevent="onDrop"
   >
+    <!-- 拖拽入库全屏悬浮提示层（避免子元素触发闪烁，明确告知永久入库 + 自动同步） -->
+    <Transition name="t-fade">
+      <div
+        v-if="dragActive"
+        data-testid="library-drop-overlay"
+        class="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-black/35 p-6 backdrop-blur-[2px]"
+      >
+        <div class="flex max-w-md flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-[var(--color-accent)] bg-[var(--color-surface-raised)]/95 px-8 py-8 text-center shadow-2xl">
+          <CloudUpload class="h-10 w-10 text-[var(--color-accent)]" aria-hidden="true" />
+          <p class="text-base font-semibold text-[var(--color-text-primary)]">
+            {{ t('library.dropOverlayTitle') }}
+          </p>
+          <p class="text-xs text-[var(--color-text-secondary)]">
+            {{ t('library.dropOverlayHint') }}
+          </p>
+        </div>
+      </div>
+    </Transition>
     <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
       <div class="min-w-0">
         <h1 class="text-lg font-semibold sm:text-xl">{{ t('library.title') }}</h1>
@@ -443,6 +581,93 @@ const notice = computed(() => library.error ?? localError.value)
       </div>
     </div>
 
+    <!-- 书库组织条：状态筛选 / 书架 / 标签 / 排序 / 网格列表切换 -->
+    <div
+      v-if="libraryTab !== 'cloud' && library.displayBooks.length > 0"
+      data-testid="library-org-bar"
+      class="mb-4 flex flex-wrap items-center justify-between gap-2 text-xs"
+    >
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button
+          v-for="st in STATE_FILTERS"
+          :key="st"
+          type="button"
+          class="rounded-full px-2.5 py-1 text-[11px] font-medium transition"
+          :class="
+            stateFilter === st
+              ? 'bg-[var(--color-accent)] text-[var(--color-accent-contrast)]'
+              : 'bg-[var(--color-surface-sunken)] text-[var(--color-text-secondary)] hover:text-[var(--color-text-primary)]'
+          "
+          @click="stateFilter = st"
+        >
+          {{ st === 'all' ? t('library.stateAll') : t(`library.state_${st}`) }}
+        </button>
+
+        <select
+          v-if="bookMeta.allCollections.length > 0"
+          v-model="collectionFilter"
+          data-testid="library-collection-filter"
+          class="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] px-2 py-1 text-[11px] text-[var(--color-text-primary)] outline-none"
+        >
+          <option value="">{{ t('library.allCollections') }}</option>
+          <option v-for="c in bookMeta.allCollections" :key="c" :value="c">{{ c }}</option>
+        </select>
+
+        <select
+          v-if="bookMeta.allTags.length > 0"
+          v-model="tagFilter"
+          data-testid="library-tag-filter"
+          class="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] px-2 py-1 text-[11px] text-[var(--color-text-primary)] outline-none"
+        >
+          <option value="">{{ t('library.allTags') }}</option>
+          <option v-for="tag in bookMeta.allTags" :key="tag" :value="tag">#{{ tag }}</option>
+        </select>
+      </div>
+
+      <div class="flex items-center gap-1.5">
+        <select
+          :value="bookMeta.sortBy"
+          data-testid="library-sort-select"
+          class="rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] px-2 py-1 text-[11px] text-[var(--color-text-primary)] outline-none"
+          @change="bookMeta.setSortBy(($event.target as HTMLSelectElement).value as LibrarySortKey)"
+        >
+          <option v-for="k in SORT_KEYS" :key="k" :value="k">
+            {{ t(`library.sort_${k}`) }}
+          </option>
+        </select>
+
+        <div class="inline-flex rounded-lg border border-[var(--color-border-subtle)] bg-[var(--color-surface-raised)] p-0.5">
+          <button
+            type="button"
+            data-testid="library-view-grid"
+            class="rounded p-1 transition"
+            :class="bookMeta.viewMode === 'grid' ? 'bg-[var(--color-accent)] text-[var(--color-accent-contrast)]' : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]'"
+            :title="t('library.viewGrid')"
+            @click="bookMeta.setViewMode('grid')"
+          >
+            <LayoutGrid aria-hidden="true" class="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            data-testid="library-view-list"
+            class="rounded p-1 transition"
+            :class="bookMeta.viewMode === 'list' ? 'bg-[var(--color-accent)] text-[var(--color-accent-contrast)]' : 'text-[var(--color-text-tertiary)] hover:text-[var(--color-text-primary)]'"
+            :title="t('library.viewList')"
+            @click="bookMeta.setViewMode('list')"
+          >
+            <List aria-hidden="true" class="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <p
+      v-if="batchDropNotice"
+      class="mb-4 rounded-lg border border-[var(--color-accent)]/30 bg-[var(--color-accent)]/10 px-4 py-2 text-xs text-[var(--color-accent)]"
+    >
+      {{ batchDropNotice }}
+    </p>
+
     <!-- 隐藏的原生文件选择器：所有平台都能用，不依赖 Wails 桥 -->
     <input
       ref="fileInputRef"
@@ -507,15 +732,24 @@ const notice = computed(() => library.error ?? localError.value)
         {{ t('library.searchEmpty') }}
       </p>
 
-      <!-- 书库网格：窄屏 2 列，宽屏最多 5 列 -->
-      <div v-else class="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
+      <!-- 书库网格或列表视图 -->
+      <div
+        v-else-if="bookMeta.viewMode === 'grid'"
+        class="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5"
+      >
         <BookCard
           v-for="(book, index) in filteredLocalBooks"
           :key="book.id"
           class="hpf-rise-in"
           :style="{ '--stagger': String(Math.min(index, 12)) }"
           :book="book"
+          :display-title="bookMeta.effectiveTitle(book)"
+          :display-author="bookMeta.effectiveAuthor(book)"
+          :cover-url="bookMeta.getMeta(book.id).customCoverDataUrl"
+          :tags="bookMeta.getMeta(book.id).tags"
+          :rating="bookMeta.getMeta(book.id).rating"
           :progress="readingProgress(book)"
+          :editable="true"
           :can-upload="true"
           :need-login="!auth.isAuthenticated"
           :in-cloud="localBookInCloud(book)"
@@ -523,10 +757,43 @@ const notice = computed(() => library.error ?? localError.value)
           :upload-percent="uploadPercentOf(book.id)"
           :removable="library.books.some((b) => b.id === book.id)"
           :session-only="!library.books.some((b) => b.id === book.id)"
+          @edit="editingBook = book"
           @remove="library.removeBook(book.id)"
           @upload="handleUpload(book)"
         />
       </div>
+
+      <div v-else class="space-y-2">
+        <BookListRow
+          v-for="book in filteredLocalBooks"
+          :key="book.id"
+          :book="book"
+          :display-title="bookMeta.effectiveTitle(book)"
+          :display-author="bookMeta.effectiveAuthor(book)"
+          :cover-url="bookMeta.getMeta(book.id).customCoverDataUrl"
+          :progress="readingProgress(book)"
+          :reading-state="bookMeta.effectiveState(book.id, readingProgress(book))"
+          :rating="bookMeta.getMeta(book.id).rating"
+          :tags="bookMeta.getMeta(book.id).tags"
+          :collections="bookMeta.getMeta(book.id).collections"
+          :in-cloud="localBookInCloud(book)"
+          :uploading="library.uploadingId === book.id"
+          :removable="library.books.some((b) => b.id === book.id)"
+          @edit="editingBook = book"
+          @remove="library.removeBook(book.id)"
+          @upload="handleUpload(book)"
+        />
+      </div>
+
+      <BookMetaModal
+        :open="editingBook !== null"
+        :book="editingBook"
+        :meta="editingBook ? bookMeta.getMeta(editingBook.id) : { tags: [], collections: [] }"
+        :progress="editingBook ? readingProgress(editingBook) : 0"
+        :existing-collections="bookMeta.allCollections"
+        @close="editingBook = null"
+        @save="saveBookMeta"
+      />
     </template>
 
     <!-- ===== 云端书库（书籍文件同步，task-5）===== -->

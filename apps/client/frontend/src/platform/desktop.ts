@@ -175,6 +175,20 @@ export function createDesktopPlatform(): Platform {
           listener(event.data?.bookId ?? null)
         })
       },
+      async getWatchFolder() {
+        const cfg = await LibraryService.GetWatchFolder()
+        return { enabled: Boolean(cfg?.enabled), path: cfg?.path ?? '' }
+      },
+      async setWatchFolder(path: string, enabled: boolean) {
+        const cfg = await LibraryService.SetWatchFolder(path, enabled)
+        return { enabled: Boolean(cfg?.enabled), path: cfg?.path ?? '' }
+      },
+      async selectWatchFolder() {
+        return (await LibraryService.SelectWatchFolderWithDialog()) ?? ''
+      },
+      async scanWatchFolderNow() {
+        return (await LibraryService.ScanWatchFolderNow()) ?? 0
+      },
     },
     sync: {
       async status(): Promise<SyncStatus> {
@@ -252,8 +266,8 @@ export function createDesktopPlatform(): Platform {
           u3()
         }
       },
-      async openGraphWindow(bookId: string, maxChapter: number): Promise<void> {
-        await AppService.OpenGraphWindow(bookId, maxChapter)
+      async openGraphWindow(bookId: string, maxProgress: number): Promise<void> {
+        await AppService.OpenGraphWindow(bookId, maxProgress)
       },
     },
     browser: {

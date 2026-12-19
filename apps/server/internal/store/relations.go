@@ -20,9 +20,10 @@ type Relation struct {
 	ToEntity     string
 	RelType      string
 	RelLabel     string
-	Confidence   float64
-	FirstChapter int
-	Evidence     string
+	Confidence    float64
+	FirstChapter  int
+	FirstProgress float64 // 全书正文字符累计占比（0.0..1.0），用于无目录依赖的防剧透揭示
+	Evidence      string
 	Source       string
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
@@ -62,17 +63,18 @@ func (s *Store) ReplaceRelations(ctx context.Context, bookID string, rs []Relati
 			batch.Queue(`
 				INSERT INTO book_relation
 					(book_id, from_entity, to_entity, rel_type, rel_label, confidence,
-					 first_chapter, evidence, source)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+					 first_chapter, first_progress, evidence, source)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 				ON CONFLICT (book_id, from_entity, to_entity, rel_type) DO UPDATE SET
 					rel_label = EXCLUDED.rel_label,
 					confidence = EXCLUDED.confidence,
 					first_chapter = EXCLUDED.first_chapter,
+					first_progress = EXCLUDED.first_progress,
 					evidence = EXCLUDED.evidence,
 					source = EXCLUDED.source,
 					updated_at = now()`,
 				bookID, r.FromEntity, r.ToEntity, r.RelType, r.RelLabel, r.Confidence,
-				r.FirstChapter, r.Evidence, source)
+				r.FirstChapter, r.FirstProgress, r.Evidence, source)
 		}
 		br := tx.SendBatch(ctx, batch)
 		for range rs {
@@ -95,9 +97,9 @@ func (s *Store) ReplaceRelations(ctx context.Context, bookID string, rs []Relati
 func (s *Store) ListRelations(ctx context.Context, bookID string) ([]Relation, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, book_id, from_entity, to_entity, rel_type, rel_label, confidence,
-		       first_chapter, evidence, source, created_at, updated_at
+		       first_chapter, first_progress, evidence, source, created_at, updated_at
 		FROM book_relation WHERE book_id = $1
-		ORDER BY first_chapter, rel_type, id`, bookID)
+		ORDER BY first_progress, first_chapter, rel_type, id`, bookID)
 	if err != nil {
 		return nil, wrap(err)
 	}
@@ -106,7 +108,7 @@ func (s *Store) ListRelations(ctx context.Context, bookID string) ([]Relation, e
 	for rows.Next() {
 		var r Relation
 		if err := rows.Scan(&r.ID, &r.BookID, &r.FromEntity, &r.ToEntity, &r.RelType,
-			&r.RelLabel, &r.Confidence, &r.FirstChapter, &r.Evidence, &r.Source,
+			&r.RelLabel, &r.Confidence, &r.FirstChapter, &r.FirstProgress, &r.Evidence, &r.Source,
 			&r.CreatedAt, &r.UpdatedAt); err != nil {
 			return nil, wrap(err)
 		}
@@ -145,13 +147,14 @@ func (s *Store) ReplaceCooccurRelations(ctx context.Context, bookID string, rs [
 			batch.Queue(`
 				INSERT INTO book_relation
 					(book_id, from_entity, to_entity, rel_type, rel_label, confidence,
-					 first_chapter, evidence, source)
-				VALUES ($1, $2, $3, 'cooccur', '', $4, $5, '', 'cooccur')
+					 first_chapter, first_progress, evidence, source)
+				VALUES ($1, $2, $3, 'cooccur', '', $4, $5, $6, '', 'cooccur')
 				ON CONFLICT (book_id, from_entity, to_entity, rel_type) DO UPDATE SET
 					confidence = EXCLUDED.confidence,
 					first_chapter = LEAST(book_relation.first_chapter, EXCLUDED.first_chapter),
+					first_progress = LEAST(book_relation.first_progress, EXCLUDED.first_progress),
 					updated_at = now()`,
-				bookID, r.FromEntity, r.ToEntity, r.Confidence, r.FirstChapter)
+				bookID, r.FromEntity, r.ToEntity, r.Confidence, r.FirstChapter, r.FirstProgress)
 		}
 		br := tx.SendBatch(ctx, batch)
 		for range rs {
@@ -192,18 +195,19 @@ func (s *Store) ReplaceLLMRelations(ctx context.Context, bookID string, rs []Rel
 			batch.Queue(`
 				INSERT INTO book_relation
 					(book_id, from_entity, to_entity, rel_type, rel_label, confidence,
-					 first_chapter, evidence, source)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'llm')
+					 first_chapter, first_progress, evidence, source)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'llm')
 				ON CONFLICT (book_id, from_entity, to_entity, rel_type) DO UPDATE SET
 					rel_label = EXCLUDED.rel_label,
 					confidence = EXCLUDED.confidence,
 					first_chapter = LEAST(book_relation.first_chapter, EXCLUDED.first_chapter),
+					first_progress = LEAST(book_relation.first_progress, EXCLUDED.first_progress),
 					evidence = EXCLUDED.evidence,
 					source = 'llm',
 					updated_at = now()
 				WHERE book_relation.source <> 'user'`,
 				bookID, r.FromEntity, r.ToEntity, r.RelType, r.RelLabel, r.Confidence,
-				r.FirstChapter, r.Evidence)
+				r.FirstChapter, r.FirstProgress, r.Evidence)
 		}
 		br := tx.SendBatch(ctx, batch)
 		for range rs {
@@ -224,12 +228,13 @@ func (s *Store) ReplaceLLMRelations(ctx context.Context, bookID string, rs []Rel
 
 // CharacterGraphNode 是图谱查询返回的节点（一个人物实体及其出场统计）。
 type CharacterGraphNode struct {
-	ID           string
-	Canonical    string
-	Kind         string
-	ChapterCount int
-	FirstChapter int
-	Aliases      []string
+	ID            string
+	Canonical     string
+	Kind          string
+	ChapterCount  int
+	FirstChapter  int
+	FirstProgress float64
+	Aliases       []string
 }
 
 // CharacterGraph 是 GetCharacterGraph 的返回：按 maxChapter 过滤后的节点与边。
@@ -254,7 +259,7 @@ func (s *Store) GetCharacterGraph(ctx context.Context, bookID string, maxChapter
 	// ---- 边：只取 maxChapter 及之前已揭示的 ----
 	edgeRows, err := s.pool.Query(ctx, `
 		SELECT id, book_id, from_entity, to_entity, rel_type, rel_label, confidence,
-		       first_chapter, evidence, source, created_at, updated_at
+		       first_chapter, first_progress, evidence, source, created_at, updated_at
 		FROM book_relation
 		WHERE book_id = $1 AND first_chapter <= $2
 		ORDER BY first_chapter, rel_type, id`, bookID, maxChapter)
@@ -266,7 +271,7 @@ func (s *Store) GetCharacterGraph(ctx context.Context, bookID string, maxChapter
 	for edgeRows.Next() {
 		var r Relation
 		if err := edgeRows.Scan(&r.ID, &r.BookID, &r.FromEntity, &r.ToEntity, &r.RelType,
-			&r.RelLabel, &r.Confidence, &r.FirstChapter, &r.Evidence, &r.Source,
+			&r.RelLabel, &r.Confidence, &r.FirstChapter, &r.FirstProgress, &r.Evidence, &r.Source,
 			&r.CreatedAt, &r.UpdatedAt); err != nil {
 			return CharacterGraph{}, wrap(err)
 		}
@@ -277,16 +282,12 @@ func (s *Store) GetCharacterGraph(ctx context.Context, bookID string, maxChapter
 	}
 
 	// ---- 节点：实体 + mention 统计（限 maxChapter 及之前）----
-	//
-	// 一条 SQL 完成「实体基本信息 + 出场统计 + 别名」：
-	//   - mention 统计用 LEFT JOIN 聚合（没 mention 的实体 chapterCount=0）；
-	//   - 别名来自 book_entity_member.surfaces 的展开（去重、去掉 canonical 本身）。
-	// 过滤条件（HAVING 之后）：有过滤后的边相连，或在 maxChapter 及之前有 mention。
 	nodeRows, err := s.pool.Query(ctx, `
 		WITH mention_stats AS (
 			SELECT entity_id,
 			       COUNT(DISTINCT chapter_index) AS chapter_count,
-			       MIN(chapter_index) AS first_chapter
+			       MIN(chapter_index) AS first_chapter,
+			       MIN(book_progress) AS first_progress
 			FROM book_mention
 			WHERE book_id = $1 AND entity_id IS NOT NULL AND chapter_index <= $2
 			GROUP BY entity_id
@@ -299,7 +300,7 @@ func (s *Store) GetCharacterGraph(ctx context.Context, bookID string, maxChapter
 			WHERE book_id = $1 AND first_chapter <= $2
 		)
 		SELECT e.id, e.canonical, e.kind,
-		       COALESCE(ms.chapter_count, 0), COALESCE(ms.first_chapter, 0),
+		       COALESCE(ms.chapter_count, 0), COALESCE(ms.first_chapter, 0), COALESCE(ms.first_progress, 0),
 		       COALESCE(
 		           (SELECT array_agg(DISTINCT surface ORDER BY surface)
 		            FROM book_entity_member m, LATERAL unnest(m.surfaces) AS surface
@@ -319,7 +320,95 @@ func (s *Store) GetCharacterGraph(ctx context.Context, bookID string, maxChapter
 	for nodeRows.Next() {
 		var n CharacterGraphNode
 		if err := nodeRows.Scan(&n.ID, &n.Canonical, &n.Kind,
-			&n.ChapterCount, &n.FirstChapter, &n.Aliases); err != nil {
+			&n.ChapterCount, &n.FirstChapter, &n.FirstProgress, &n.Aliases); err != nil {
+			return CharacterGraph{}, wrap(err)
+		}
+		nodes = append(nodes, n)
+	}
+	if err := nodeRows.Err(); err != nil {
+		return CharacterGraph{}, wrap(err)
+	}
+	return CharacterGraph{Nodes: nodes, Edges: edges}, nil
+}
+
+// GetCharacterGraphByProgress 返回一本书按全书阅读进度（0.0..1.0）过滤后的人物关系图谱。
+//
+// 完全不依赖书籍目录结构：只返回 first_progress <= maxProgress 的边，
+// 以及在 book_progress <= maxProgress 范围内有出场 mention 或被可见边引用的节点。
+// 当目录残缺、TXT 分章不准或全书仅有一节时，仍可按真实阅读进度平滑揭示人物与关系。
+func (s *Store) GetCharacterGraphByProgress(ctx context.Context, bookID string, maxProgress float64) (CharacterGraph, error) {
+	if maxProgress < 0 {
+		maxProgress = 0
+	}
+	if maxProgress > 1 {
+		maxProgress = 1
+	}
+	// 加极小浮点容差，避免 float32(REAL) 存库舍入导致边界 1.0 或刚好读到的节点被误滤。
+	cutoff := maxProgress + 1e-5
+
+	edgeRows, err := s.pool.Query(ctx, `
+		SELECT id, book_id, from_entity, to_entity, rel_type, rel_label, confidence,
+		       first_chapter, first_progress, evidence, source, created_at, updated_at
+		FROM book_relation
+		WHERE book_id = $1 AND first_progress <= $2
+		ORDER BY first_progress, first_chapter, rel_type, id`, bookID, cutoff)
+	if err != nil {
+		return CharacterGraph{}, wrap(err)
+	}
+	defer edgeRows.Close()
+	edges := []Relation{}
+	for edgeRows.Next() {
+		var r Relation
+		if err := edgeRows.Scan(&r.ID, &r.BookID, &r.FromEntity, &r.ToEntity, &r.RelType,
+			&r.RelLabel, &r.Confidence, &r.FirstChapter, &r.FirstProgress, &r.Evidence, &r.Source,
+			&r.CreatedAt, &r.UpdatedAt); err != nil {
+			return CharacterGraph{}, wrap(err)
+		}
+		edges = append(edges, r)
+	}
+	if err := edgeRows.Err(); err != nil {
+		return CharacterGraph{}, wrap(err)
+	}
+
+	nodeRows, err := s.pool.Query(ctx, `
+		WITH mention_stats AS (
+			SELECT entity_id,
+			       COUNT(DISTINCT chapter_index) AS chapter_count,
+			       MIN(chapter_index) AS first_chapter,
+			       MIN(book_progress) AS first_progress
+			FROM book_mention
+			WHERE book_id = $1 AND entity_id IS NOT NULL AND book_progress <= $2
+			GROUP BY entity_id
+		),
+		edged AS (
+			SELECT from_entity AS entity_id FROM book_relation
+			WHERE book_id = $1 AND first_progress <= $2
+			UNION
+			SELECT to_entity FROM book_relation
+			WHERE book_id = $1 AND first_progress <= $2
+		)
+		SELECT e.id, e.canonical, e.kind,
+		       COALESCE(ms.chapter_count, 0), COALESCE(ms.first_chapter, 0), COALESCE(ms.first_progress, 0),
+		       COALESCE(
+		           (SELECT array_agg(DISTINCT surface ORDER BY surface)
+		            FROM book_entity_member m, LATERAL unnest(m.surfaces) AS surface
+		            WHERE m.entity_id = e.id AND surface <> e.canonical),
+		           '{}'
+		       ) AS aliases
+		FROM book_entity e
+		LEFT JOIN mention_stats ms ON ms.entity_id = e.id
+		WHERE e.book_id = $1
+		  AND (ms.entity_id IS NOT NULL OR e.id IN (SELECT entity_id FROM edged))
+		ORDER BY COALESCE(ms.first_progress, 0), e.canonical`, bookID, cutoff)
+	if err != nil {
+		return CharacterGraph{}, wrap(err)
+	}
+	defer nodeRows.Close()
+	nodes := []CharacterGraphNode{}
+	for nodeRows.Next() {
+		var n CharacterGraphNode
+		if err := nodeRows.Scan(&n.ID, &n.Canonical, &n.Kind,
+			&n.ChapterCount, &n.FirstChapter, &n.FirstProgress, &n.Aliases); err != nil {
 			return CharacterGraph{}, wrap(err)
 		}
 		nodes = append(nodes, n)

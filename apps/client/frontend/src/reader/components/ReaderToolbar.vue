@@ -5,11 +5,14 @@ import WindowControls from '@/app/components/WindowControls.vue'
 import { usePlatform } from '@/platform'
 import {
   ArrowLeft,
+  ArrowLeftRight,
   Bookmark,
   BookOpen,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Columns2,
+  Command,
   Languages,
   Maximize2,
   Minimize2,
@@ -22,6 +25,7 @@ import {
   Sun,
   Type,
   Volume2,
+  X,
 } from 'lucide-vue-next'
 
 const platform = usePlatform()
@@ -35,30 +39,49 @@ const platform = usePlatform()
  * - 窄屏 / 触屏竖屏态（compact === true）：精简为「返回 · 标题 · 搜索 · 书签 · 更多(⋯)」，
  *   其余高频入口交由底部 ReaderBottomBar 单手触达，杜绝横向溢出与误触。
  */
-const props = defineProps<{
-  chapter: string
-  progress: number
-  tocOpen: boolean
-  sanitizeSummary: string
-  compact: boolean
-  orientation: 'portrait' | 'landscape'
-  columns: 1 | 2
-  themeLabel: string
-  title: string
-  bookmarked?: boolean
-  bookmarksOpen?: boolean
-  bookmarkCount?: number
-  searchOpen?: boolean
-  bilingualOpen?: boolean
-  ttsOpen?: boolean
-  typographyOpen?: boolean
-  aiOpen?: boolean
-  glossaryOpen?: boolean
-  graphOpen?: boolean
-  isFullscreen?: boolean
-  /** 顶部状态栏是否常驻（pin）：true 时不再自动收起，按钮也显示"取消固定"。 */
-  pinned: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    chapter: string
+    progress: number
+    tocOpen: boolean
+    sanitizeSummary: string
+    compact: boolean
+    orientation: 'portrait' | 'landscape'
+    columns: 1 | 2
+    themeLabel: string
+    title: string
+    bookmarked?: boolean
+    bookmarksOpen?: boolean
+    bookmarkCount?: number
+    searchOpen?: boolean
+    bilingualOpen?: boolean
+    ttsOpen?: boolean
+    typographyOpen?: boolean
+    aiOpen?: boolean
+    glossaryOpen?: boolean
+    graphOpen?: boolean
+    isFullscreen?: boolean
+    /** 顶部状态栏是否常驻（pin）：true 时不再自动收起，按钮也显示"取消固定"。 */
+    pinned: boolean
+    /** 是否显示原生窗口控制按钮（分屏左侧栏隐藏，避免重复关闭按钮）。 */
+    showWindowControls?: boolean
+    /** 宽屏桌面下允许开启分屏。 */
+    canSplit?: boolean
+    /** 当前是否处于分屏状态。 */
+    isSplit?: boolean
+    /** 分屏时标识当前栏位。 */
+    paneId?: 'left' | 'right'
+    /** 同书对照副栏的只读进度标识。 */
+    readOnlyProgress?: boolean
+  }>(),
+  {
+    showWindowControls: true,
+    canSplit: false,
+    isSplit: false,
+    paneId: 'left',
+    readOnlyProgress: false,
+  },
+)
 
 const emit = defineEmits<{
   back: []
@@ -77,6 +100,10 @@ const emit = defineEmits<{
   'toggle-bookmarks': []
   'toggle-fullscreen': []
   'toggle-pin': []
+  'toggle-split': []
+  'swap-split': []
+  'close-split': []
+  'open-palette': []
 }>()
 
 const { t } = useI18n()
@@ -404,7 +431,65 @@ const hasActiveMoreItem = computed(
         <ChevronRight aria-hidden="true" class="h-4 w-4" />
       </button>
 
+      <!-- 命令面板与分屏对照（桌面宽屏） -->
       <button
+        type="button"
+        data-testid="toolbar-command-palette"
+        :aria-label="`${t('commandPalette.title')} (Ctrl+K)`"
+        :title="`${t('commandPalette.title')} (Ctrl+K)`"
+        class="reader-tb-btn hpf-press hpf-focus shrink-0 rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]"
+        @click="emit('open-palette')"
+      >
+        <Command aria-hidden="true" class="h-3.5 w-3.5" />
+      </button>
+
+      <button
+        v-if="props.canSplit && !props.isSplit"
+        type="button"
+        data-testid="toggle-split-view"
+        :aria-label="`${t('splitView.openSplit')} (Ctrl+\\)`"
+        :title="`${t('splitView.openSplit')} (Ctrl+\\)`"
+        class="reader-tb-btn hpf-press hpf-focus shrink-0 rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]"
+        @click="emit('toggle-split')"
+      >
+        <Columns2 aria-hidden="true" class="h-4 w-4" />
+      </button>
+
+      <button
+        v-if="props.isSplit && props.paneId === 'right'"
+        type="button"
+        data-testid="swap-split-panes"
+        :aria-label="`${t('splitView.swapPanes')} (Ctrl+Shift+X)`"
+        :title="`${t('splitView.swapPanes')} (Ctrl+Shift+X)`"
+        class="reader-tb-btn hpf-press hpf-focus shrink-0 rounded-lg text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)] hover:text-[var(--color-text-primary)]"
+        @click="emit('swap-split')"
+      >
+        <ArrowLeftRight aria-hidden="true" class="h-3.5 w-3.5" />
+      </button>
+
+      <button
+        v-if="props.isSplit && props.paneId === 'right'"
+        type="button"
+        data-testid="close-split-pane"
+        :aria-label="`${t('splitView.closeSplit')} (Ctrl+\\)`"
+        :title="`${t('splitView.closeSplit')} (Ctrl+\\)`"
+        class="reader-tb-btn hpf-press hpf-focus shrink-0 rounded-lg text-[var(--color-text-secondary)] hover:bg-danger/10 hover:text-danger-fg"
+        @click="emit('close-split')"
+      >
+        <X aria-hidden="true" class="h-4 w-4" />
+      </button>
+
+      <span
+        v-if="props.readOnlyProgress"
+        data-testid="split-readonly-badge"
+        class="hidden shrink-0 rounded-full border border-[var(--color-border-subtle)] bg-[var(--color-surface-sunken)] px-2 py-0.5 text-[10px] font-medium text-[var(--color-text-tertiary)] xl:inline"
+        :title="t('splitView.sameBookReadonly')"
+      >
+        {{ t('splitView.sameBookReadonly') }}
+      </span>
+
+      <button
+        v-if="props.showWindowControls !== false"
         type="button"
         data-testid="toggle-fullscreen"
         :aria-label="props.isFullscreen ? '退出全屏' : '全屏 (F11)'"
@@ -416,7 +501,7 @@ const hasActiveMoreItem = computed(
         <Maximize2 v-else aria-hidden="true" class="h-3.5 w-3.5" />
       </button>
 
-      <WindowControls />
+      <WindowControls v-if="props.showWindowControls !== false" />
     </template>
 
     <!-- 窄屏 / 触屏紧凑态右侧：仅保留 搜索 · 书签 · 更多(⋯)，确保 44px 热区且零溢出 -->

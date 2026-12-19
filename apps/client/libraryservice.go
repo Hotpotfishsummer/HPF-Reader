@@ -59,6 +59,7 @@ type LibraryService struct {
 	mu    sync.RWMutex
 	dir   string
 	index libraryIndex
+	watch watchState
 }
 
 func NewLibraryService() *LibraryService {
@@ -70,6 +71,7 @@ func NewLibraryService() *LibraryService {
 func (s *LibraryService) attach(app *application.App) {
 	s.app = app
 	_ = s.load()
+	s.startWatchLoop()
 }
 
 func (s *LibraryService) indexPath() (string, error) {

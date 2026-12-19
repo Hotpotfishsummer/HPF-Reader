@@ -23,6 +23,7 @@ type Mention struct {
 	CharEnd      int
 	Surface      string
 	Confidence   float64
+	BookProgress float64 // 全书正文字符累计占比（0.0..1.0），与目录结构解耦
 	CreatedAt    time.Time
 }
 
@@ -50,10 +51,10 @@ func (s *Store) ReplaceMentions(ctx context.Context, bookID string, ms []Mention
 		for _, m := range ms {
 			batch.Queue(`
 				INSERT INTO book_mention
-					(book_id, entity_id, chapter_index, para_index, char_start, char_end, surface, confidence)
-				VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+					(book_id, entity_id, chapter_index, para_index, char_start, char_end, surface, confidence, book_progress)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
 				bookID, m.EntityID, m.ChapterIndex, m.ParaIndex, m.CharStart, m.CharEnd,
-				m.Surface, m.Confidence)
+				m.Surface, m.Confidence, m.BookProgress)
 		}
 		// SendBatch 在单个往返里执行全部 INSERT：一本书的 mention 可能上千条，
 		// 逐条走网络会让「重跑重建」从秒级变成分钟级。
@@ -81,7 +82,7 @@ func (s *Store) ReplaceMentions(ctx context.Context, bookID string, ms []Mention
 func (s *Store) ListMentions(ctx context.Context, bookID string) ([]Mention, error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, book_id, entity_id, chapter_index, para_index, char_start, char_end,
-		       surface, confidence, created_at
+		       surface, confidence, book_progress, created_at
 		FROM book_mention WHERE book_id = $1
 		ORDER BY chapter_index, para_index, char_start`, bookID)
 	if err != nil {
@@ -92,7 +93,7 @@ func (s *Store) ListMentions(ctx context.Context, bookID string) ([]Mention, err
 	for rows.Next() {
 		var m Mention
 		if err := rows.Scan(&m.ID, &m.BookID, &m.EntityID, &m.ChapterIndex, &m.ParaIndex,
-			&m.CharStart, &m.CharEnd, &m.Surface, &m.Confidence, &m.CreatedAt); err != nil {
+			&m.CharStart, &m.CharEnd, &m.Surface, &m.Confidence, &m.BookProgress, &m.CreatedAt); err != nil {
 			return nil, wrap(err)
 		}
 		out = append(out, m)

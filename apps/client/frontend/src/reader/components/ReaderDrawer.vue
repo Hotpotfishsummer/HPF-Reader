@@ -5,9 +5,10 @@ import type { AnnotationItem } from '../annotationStore'
 import type { FoliateEngine } from '../useFoliateEngine'
 import ReaderSearchPanel from './ReaderSearchPanel.vue'
 import CharacterGraphPanel from '../../features/graph/components/CharacterGraphPanel.vue'
-import { Bookmark, Network, Pencil, StickyNote, X } from 'lucide-vue-next'
+import AskPanel from '../../features/ask/components/AskPanel.vue'
+import { Bookmark, MessageSquareQuote, Network, Pencil, StickyNote, X } from 'lucide-vue-next'
 
-export type DrawerTab = 'toc' | 'annotations' | 'bookmarks' | 'search' | 'graph'
+export type DrawerTab = 'toc' | 'annotations' | 'bookmarks' | 'search' | 'graph' | 'ask'
 
 const props = defineProps<{
   tab: DrawerTab
@@ -21,8 +22,8 @@ const props = defineProps<{
   bookId?: string
   /** 当前书格式（供图谱面板判断 PDF/CBZ 等格式是否支持后台 AI）。 */
   bookFormat?: string
-  /** 当前阅读章节序号（lastLocation.index），图谱按它做防剧透过滤。 */
-  currentChapterIndex?: number
+  /** 当前全书阅读进度（0..1，lastLocation.fraction），图谱按它做与目录无关的防剧透过滤。 */
+  currentProgress?: number
   /** 桌面端点击图谱直接开独立窗口时，隐藏抽屉内冗余的图谱 Tab。 */
   hideGraphTab?: boolean
 }>()
@@ -32,6 +33,8 @@ const emit = defineEmits<{
   jumpToc: [target: string | number]
   jumpAnnotation: [ann: AnnotationItem]
   jumpCfi: [cfi: string]
+  jumpProgress: [fraction: number]
+  openRecap: []
   deleteAnnotation: [ann: AnnotationItem]
   editNote: [ann: AnnotationItem]
   close: []
@@ -182,6 +185,17 @@ async function copyMarkdownExport(): Promise<void> {
         >
           <Network aria-hidden="true" class="h-3.5 w-3.5" />
           <span>{{ t('reader.graph') }}</span>
+        </button>
+
+        <button
+          type="button"
+          data-testid="drawer-tab-ask"
+          class="drawer-tab-btn flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1.5 transition"
+          :class="props.tab === 'ask' ? 'bg-[var(--color-accent)] text-white shadow-sm' : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]'"
+          @click="emit('update:tab', 'ask')"
+        >
+          <MessageSquareQuote aria-hidden="true" class="h-3.5 w-3.5" />
+          <span>{{ t('ask.tab') }}</span>
         </button>
       </div>
 
@@ -389,8 +403,19 @@ async function copyMarkdownExport(): Promise<void> {
     <div v-else-if="props.tab === 'graph'" class="flex-1 overflow-hidden">
       <CharacterGraphPanel
         :book-id="props.bookId ?? ''"
-        :current-chapter-index="props.currentChapterIndex ?? 0"
+        :current-progress="props.currentProgress ?? 0"
         :format="props.bookFormat"
+      />
+    </div>
+
+    <!-- 6. 防剧透 AI 问书（Progress-Aware RAG） -->
+    <div v-else-if="props.tab === 'ask'" class="flex-1 overflow-hidden">
+      <AskPanel
+        :book-id="props.bookId ?? ''"
+        :current-progress="props.currentProgress ?? 0"
+        :format="props.bookFormat"
+        @jump-progress="(f) => emit('jumpProgress', f)"
+        @open-recap="emit('openRecap')"
       />
     </div>
   </div>

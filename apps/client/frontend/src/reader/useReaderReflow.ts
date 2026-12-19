@@ -50,6 +50,8 @@ export interface ReflowGeometry {
   maxInlineSize: number
   marginInline: number
   columnGapPercent: number
+  flow?: 'paginated' | 'scrolled'
+  direction?: 'auto' | 'ltr' | 'rtl'
 }
 
 export interface ReaderReflowOptions {

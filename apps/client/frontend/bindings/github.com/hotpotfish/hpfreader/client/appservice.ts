@@ -26,10 +26,10 @@ export function OpenDataDir(): $CancellablePromise<void> {
 }
 
 /**
- * OpenGraphWindow 打开一个独立的人物关系图谱窗口。
+ * OpenGraphWindow 打开一个独立的人物关系图谱窗口（按全书阅读进度 0..1 防剧透，不依赖目录结构）。
  */
-export function OpenGraphWindow(bookID: string, maxChapter: number): $CancellablePromise<void> {
-    return $Call.ByID(3521186694, bookID, maxChapter);
+export function OpenGraphWindow(bookID: string, maxProgress: number): $CancellablePromise<void> {
+    return $Call.ByID(3521186694, bookID, maxProgress);
 }
 
 /**

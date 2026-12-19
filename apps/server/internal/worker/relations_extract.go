@@ -96,9 +96,11 @@ func (w *Worker) runRelationExtraction(
 		entByID[e.ID] = e
 	}
 
-	// 统计每章出场实体集合（去重）及每个段落出现的实体，用于跳过单人章和无共现窗口。
+	// 统计每章出场实体集合（去重）、每个段落出现的实体，以及每章每个实体的最早全书进度。
+	progressIndex := buildBookProgressIndex(chunks)
 	chapterEntities := map[int]map[string]struct{}{}
 	chapterParaEntities := map[int]map[int]map[string]struct{}{}
+	chapterEntityMinProg := map[int]map[string]float64{}
 	for _, m := range mentions {
 		if m.EntityID == nil {
 			continue
@@ -112,6 +114,15 @@ func (w *Worker) runRelationExtraction(
 			chapterEntities[m.ChapterIndex] = set
 		}
 		set[*m.EntityID] = struct{}{}
+
+		progMap, ok := chapterEntityMinProg[m.ChapterIndex]
+		if !ok {
+			progMap = map[string]float64{}
+			chapterEntityMinProg[m.ChapterIndex] = progMap
+		}
+		if prev, exists := progMap[*m.EntityID]; !exists || m.BookProgress < prev {
+			progMap[*m.EntityID] = m.BookProgress
+		}
 
 		pMap, ok := chapterParaEntities[m.ChapterIndex]
 		if !ok {
@@ -187,6 +198,27 @@ func (w *Worker) runRelationExtraction(
 
 			mu.Lock()
 			if len(rels) > 0 {
+				chProg := progressIndex.chapterProgress(ch.ChapterIndex)
+				entProgs := chapterEntityMinProg[ch.ChapterIndex]
+				for i := range rels {
+					p := chProg
+					if entProgs != nil {
+						pFrom, okF := entProgs[rels[i].FromEntity]
+						pTo, okT := entProgs[rels[i].ToEntity]
+						if okF && okT {
+							if pFrom > pTo {
+								p = pFrom
+							} else {
+								p = pTo
+							}
+						} else if okF {
+							p = pFrom
+						} else if okT {
+							p = pTo
+						}
+					}
+					rels[i].FirstProgress = p
+				}
 				allChapterRels = append(allChapterRels, rels...)
 			}
 			if quota {
@@ -555,6 +587,9 @@ func aggregateChapterRelations(rels []store.Relation) []store.Relation {
 			}
 		} else if cur.best.Evidence == "" && r.Evidence != "" {
 			cur.best.Evidence = r.Evidence
+		}
+		if r.FirstProgress < cur.best.FirstProgress {
+			cur.best.FirstProgress = r.FirstProgress
 		}
 		if r.Confidence > cur.best.Confidence {
 			cur.best.Confidence = r.Confidence

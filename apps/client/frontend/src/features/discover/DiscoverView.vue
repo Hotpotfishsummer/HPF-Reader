@@ -13,6 +13,7 @@ import {
   DEFAULT_ANNAS_URL,
 } from '@/stores/bookSources'
 import { useProxyStore } from '@/stores/proxy'
+import WebClipPanel from './components/WebClipPanel.vue'
 import {
   ArrowLeft,
   BookOpen,
@@ -873,5 +874,8 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+
+    <!-- 稍后阅读剪藏（URL / RSS → EPUB） -->
+    <WebClipPanel class="mt-6" />
   </div>
 </template>

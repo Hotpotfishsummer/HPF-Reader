@@ -192,6 +192,69 @@ function changeFontSize(delta: number): void {
       </div>
     </div>
 
+    <!-- 阅读模式（分页 / 连续滚动）、分栏与阅读方向 -->
+    <div class="space-y-2 pt-1 border-t border-[var(--color-border-subtle)]">
+      <div class="grid grid-cols-2 gap-3">
+        <div class="space-y-1">
+          <label class="text-[11px] font-medium text-[var(--color-text-secondary)]">{{ t('reader.readingFlow') }}</label>
+          <div class="flex rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface)] p-0.5">
+            <button
+              v-for="item in (['paginated', 'scrolled'] as const)"
+              :key="item"
+              type="button"
+              :data-testid="`flow-btn-${item}`"
+              class="flex-1 rounded py-0.5 text-[10px] transition text-center"
+              :class="settings.readingFlow === item
+                ? 'bg-[var(--color-accent)] text-white font-medium'
+                : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]'"
+              @click="settings.readingFlow = item"
+            >
+              {{ item === 'paginated' ? t('reader.flowPaginated') : t('reader.flowScrolled') }}
+            </button>
+          </div>
+        </div>
+
+        <div class="space-y-1">
+          <label class="text-[11px] font-medium text-[var(--color-text-secondary)]">{{ t('reader.columnMode') }}</label>
+          <div class="flex rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface)] p-0.5">
+            <button
+              v-for="col in (['auto', 'single', 'double'] as const)"
+              :key="col"
+              type="button"
+              :data-testid="`col-btn-${col}`"
+              :disabled="settings.readingFlow === 'scrolled'"
+              class="flex-1 rounded py-0.5 text-[10px] transition text-center disabled:opacity-40"
+              :class="settings.columnMode === col
+                ? 'bg-[var(--color-accent)] text-white font-medium'
+                : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]'"
+              @click="settings.columnMode = col"
+            >
+              {{ col === 'auto' ? t('reader.colAuto') : col === 'single' ? t('reader.colSingle') : t('reader.colDouble') }}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="space-y-1">
+        <label class="text-[11px] font-medium text-[var(--color-text-secondary)]">{{ t('reader.readingDirection') }}</label>
+        <div class="flex rounded border border-[var(--color-border-subtle)] bg-[var(--color-surface)] p-0.5">
+          <button
+            v-for="dir in (['auto', 'ltr', 'rtl'] as const)"
+            :key="dir"
+            type="button"
+            :data-testid="`dir-btn-${dir}`"
+            class="flex-1 rounded py-0.5 text-[10px] transition text-center"
+            :class="settings.readingDirection === dir
+              ? 'bg-[var(--color-accent)] text-white font-medium'
+              : 'text-[var(--color-text-secondary)] hover:bg-[var(--color-surface-sunken)]'"
+            @click="settings.readingDirection = dir"
+          >
+            {{ dir === 'auto' ? t('reader.dirAuto') : dir === 'ltr' ? t('reader.dirLtr') : t('reader.dirRtl') }}
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- 首行缩进 -->
     <div class="flex items-center justify-between pt-1 border-t border-[var(--color-border-subtle)]">
       <span class="text-xs text-[var(--color-text-primary)]">{{ t('reader.indent') }}</span>
